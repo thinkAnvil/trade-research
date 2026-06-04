@@ -1,0 +1,30 @@
+# ── 가상환경 (절대 커밋 안 함) ──
+.venv/
+venv/
+env/
+
+# ── Python 캐시/컴파일 ──
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+dist/
+
+# ── 테스트/커버리지 ──
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ── PyCharm 설정 (개인 IDE 설정) ──
+.idea/
+
+# ── 환경변수/비밀값 ──
+.env
+.env.*
+
+# ── OS 부스러기 ──
+.DS_Store
+Thumbs.db
