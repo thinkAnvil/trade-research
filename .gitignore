@@ -25,6 +25,9 @@ htmlcov/
 .env
 .env.*
 
+# ── 받아온 데이터 (다시 받을 수 있으므로 제외) ──
+data/
+
 # ── OS 부스러기 ──
 .DS_Store
 Thumbs.db
