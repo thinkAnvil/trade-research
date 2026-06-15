@@ -50,9 +50,11 @@ states:
     stop_loss_pct: 1.0
     max_hold_minutes: 120
 
-  up_low:                   # 상승 + 거래량 적음 → 반등 의심, 관망
-    strategy: hold
-    position_pct: 0
+  up_low:                   # 상승 + 거래량 적음 → 소극적 추세추종
+    strategy: trend_follow
+    position_pct: 30
+    stop_loss_pct: 0.8
+    max_hold_minutes: 60
 
   down_high:                # 하락 + 거래량 많음 → 강한 매도 추세, 금지
     strategy: hold

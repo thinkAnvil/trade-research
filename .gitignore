@@ -38,3 +38,7 @@ logs/
 # ── OS 부스러기 ──
 .DS_Store
 Thumbs.db
+
+
+### 문서 (로컬 전용, 추적 안 함) ###
+docs/
