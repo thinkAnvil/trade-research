@@ -24,10 +24,17 @@ _DEFAULT_UNIT = "days"
 _DEFAULT_COUNT = 400
 
 
-def fetch_candles(market: str, unit: str, count: int) -> pd.DataFrame:
-    """Upbit에서 캔들을 count개 받아 DataFrame으로 돌려준다."""
+def fetch_candles(market: str, unit: str, count: int,
+                  end: str = None) -> pd.DataFrame:
+    """
+    Upbit에서 캔들을 count개 받아 DataFrame으로 돌려준다.
+
+    end: 수집 종료 기준 시각 (이 시각 이전 캔들을 가져옴)
+         ISO 8601 형식. 예) "2024-12-31T23:59:00"
+         None이면 현재 시각 기준으로 가장 최근 캔들부터 수집
+    """
     rows = []
-    to_param = None
+    to_param = end  # 첫 요청의 기준 시각. None이면 최신부터
 
     while len(rows) < count:
         need = min(200, count - len(rows))
@@ -42,7 +49,7 @@ def fetch_candles(market: str, unit: str, count: int) -> pd.DataFrame:
             break
 
         rows.extend(batch)
-        to_param = batch[-1]["candle_date_time_utc"]
+        to_param = batch[-1]["candle_date_time_utc"]  # 다음 페이지는 이 시각 이전부터
         time.sleep(0.2)
 
     df = pd.DataFrame(rows)

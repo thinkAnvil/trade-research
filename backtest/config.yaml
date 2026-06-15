@@ -1,0 +1,101 @@
+# ──────────────────────────────────────────────
+# 백테스트 공통 설정
+# 여기서 모든 수치를 조정하고 다시 돌리면 됩니다.
+# ──────────────────────────────────────────────
+
+market:
+  symbol: KRW-BTC
+  unit: minutes/5
+  candle_count: 8640        # 수집할 캔들 수 (8640 ≈ 30일치 5분봉)
+
+backtest:
+  fee_pct: 0.05             # 거래당 수수료 % (업비트 원화마켓)
+
+# ──────────────────────────────────────────────
+# 추세 감지 기준
+# ──────────────────────────────────────────────
+trend:
+  price_lookback: 5         # 가격 방향 판단에 쓸 봉 수
+  price_up_pct:   0.3       # 이 % 이상 상승 → UP
+  price_down_pct: 0.3       # 이 % 이상 하락 → DOWN  (절댓값)
+
+  volume_ma_period: 20      # 거래량 이동평균 기간
+  volume_high_ratio: 2.0    # 평균 대비 이 배수 이상 → 많음
+  volume_low_ratio:  0.5    # 평균 대비 이 배수 이하 → 적음
+
+  min_state_hold: 3         # 상태 전환 최소 연속 봉 수 (휩소 방지)
+
+# ──────────────────────────────────────────────
+# 9가지 상태별 매매 설정
+# strategy: rsi_reversal | bb_breakout | trend_follow | hold
+# position_pct: 0 = 거래 안 함, 100 = 전액
+# stop_loss_pct: 진입가 대비 손절 % (없으면 손절 없음)
+# max_hold_minutes: 최대 보유 시간 (없으면 무제한)
+# ──────────────────────────────────────────────
+states:
+
+  up_high:                  # 상승 + 거래량 많음 → 강한 매수 추세
+    strategy: trend_follow
+    position_pct: 100
+    stop_loss_pct: 1.5
+    max_hold_minutes: 240
+
+  up_mid:                   # 상승 + 거래량 보통 → 일반 상승
+    strategy: trend_follow
+    position_pct: 60
+    stop_loss_pct: 1.0
+    max_hold_minutes: 120
+
+  up_low:                   # 상승 + 거래량 적음 → 반등 의심, 관망
+    strategy: hold
+    position_pct: 0
+
+  down_high:                # 하락 + 거래량 많음 → 강한 매도 추세, 금지
+    strategy: hold
+    position_pct: 0
+
+  down_mid:                 # 하락 + 거래량 보통 → 일반 하락, 금지
+    strategy: hold
+    position_pct: 0
+
+  down_low:                 # 하락 + 거래량 적음 → 매도 고갈, 소극적 역추세
+    strategy: rsi_reversal
+    position_pct: 30
+    rsi_oversold: 20
+    rsi_overbought: 80
+    stop_loss_pct: 0.8
+    max_hold_minutes: 60
+
+  flat_high:                # 횡보 + 거래량 많음 → 손바뀜, 돌파 대기
+    strategy: bb_breakout
+    position_pct: 70
+    stop_loss_pct: 1.0
+    max_hold_minutes: 120
+
+  flat_mid:                 # 횡보 + 거래량 보통 → 추세 불명확, 관망
+    strategy: hold
+    position_pct: 0
+
+  flat_low:                 # 횡보 + 거래량 적음 → 관심 소멸, 거래 안 함
+    strategy: hold
+    position_pct: 0
+
+# ──────────────────────────────────────────────
+# 전략별 기본 파라미터
+# (states에서 같은 항목을 쓰면 state 설정이 우선)
+# ──────────────────────────────────────────────
+strategies:
+
+  rsi_reversal:
+    period: 14
+    oversold: 30
+    overbought: 70
+
+  bb_breakout:
+    period: 20
+    std_dev: 2.0
+    squeeze_window: 5
+
+  trend_follow:
+    fast_ma: 20
+    slow_ma: 60

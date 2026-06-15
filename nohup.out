@@ -1,0 +1,103 @@
+2026-06-12 14:00:22 [INFO] 로그 파일: /mnt/data-ssd/PythonProject/trade-research/logs/live_KRW_BTC.log
+2026-06-12 14:00:22 [INFO] 데몬 시작 | 마켓=KRW-BTC | 캔들=minutes/10 | 간격=600s | 모드=DryRun
+2026-06-12 14:00:22 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:00:22 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,748,000 | RSI=64.8 | ATR=0.15% | 거래량=0.00x
+2026-06-12 14:00:22 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:00:22 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:00:22 [INFO] 다음 사이클까지 600초 대기...
+2026-06-12 14:02:32 [INFO] 종료 신호 수신 (15) — 다음 슬립 후 종료합니다.
+2026-06-12 14:09:10 [INFO] 로그 파일: /mnt/data-ssd/PythonProject/trade-research/logs/live_KRW_BTC.log
+2026-06-12 14:09:10 [INFO] 데몬 시작 | 마켓=KRW-BTC | 캔들=minutes/10 | 간격=10s | 모드=DryRun
+2026-06-12 14:09:10 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:09:10 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,589,000 | RSI=56.4 | ATR=0.16% | 거래량=0.91x
+2026-06-12 14:09:10 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:09:10 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:09:10 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:09:20 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:09:21 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,589,000 | RSI=56.4 | ATR=0.16% | 거래량=0.91x
+2026-06-12 14:09:21 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:09:21 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:09:21 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:09:31 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:09:31 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,589,000 | RSI=56.4 | ATR=0.16% | 거래량=0.91x
+2026-06-12 14:09:31 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:09:31 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:09:31 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:09:41 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:09:42 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,588,000 | RSI=56.3 | ATR=0.16% | 거래량=0.92x
+2026-06-12 14:09:42 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:09:42 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:09:42 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:09:52 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:09:52 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,588,000 | RSI=56.3 | ATR=0.16% | 거래량=0.92x
+2026-06-12 14:09:52 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:09:52 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:09:52 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:10:02 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:10:03 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,588,000 | RSI=54.1 | ATR=0.15% | 거래량=0.00x
+2026-06-12 14:10:03 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:10:03 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:10:03 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:10:13 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:10:14 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,587,000 | RSI=54.0 | ATR=0.15% | 거래량=0.00x
+2026-06-12 14:10:14 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:10:14 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:10:14 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:10:22 [INFO] 데몬 종료.
+2026-06-12 14:10:24 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:10:24 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,587,000 | RSI=54.0 | ATR=0.15% | 거래량=0.04x
+2026-06-12 14:10:24 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:10:24 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:10:24 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:10:34 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:10:35 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,553,000 | RSI=52.7 | ATR=0.16% | 거래량=0.08x
+2026-06-12 14:10:35 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:10:35 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:10:35 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:10:45 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:10:45 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,528,000 | RSI=51.6 | ATR=0.16% | 거래량=0.09x
+2026-06-12 14:10:45 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:10:45 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:10:45 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:10:55 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:10:56 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,500,000 | RSI=50.4 | ATR=0.16% | 거래량=0.10x
+2026-06-12 14:10:56 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:10:56 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:10:56 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:11:06 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:11:06 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,539,000 | RSI=52.1 | ATR=0.16% | 거래량=0.10x
+2026-06-12 14:11:06 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:11:06 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:11:06 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:11:16 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:11:17 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,539,000 | RSI=52.1 | ATR=0.16% | 거래량=0.10x
+2026-06-12 14:11:17 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:11:17 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:11:17 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:11:27 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:11:27 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,538,000 | RSI=52.0 | ATR=0.16% | 거래량=0.10x
+2026-06-12 14:11:27 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:11:27 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:11:27 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:11:37 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:11:38 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,536,000 | RSI=51.9 | ATR=0.16% | 거래량=0.10x
+2026-06-12 14:11:38 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:11:38 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:11:38 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:11:48 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:11:48 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,439,000 | RSI=48.1 | ATR=0.16% | 거래량=0.16x
+2026-06-12 14:11:48 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:11:48 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:11:48 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:11:58 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:11:59 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,521,000 | RSI=51.3 | ATR=0.16% | 거래량=0.16x
+2026-06-12 14:11:59 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:11:59 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:11:59 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:12:09 [INFO] --- 사이클 시작: KRW-BTC ---
+2026-06-12 14:12:09 [INFO] 액션=HOLD | 사유=조건 미충족 | 포지션=FLAT→FLAT | 종가=95,397,000 | RSI=46.6 | ATR=0.17% | 거래량=0.43x
+2026-06-12 14:12:09 [INFO] DryRun — trade-core 전송 생략
+2026-06-12 14:12:09 [INFO] 상태 저장 완료: /mnt/data-ssd/PythonProject/trade-research/data/strategy_state_KRW-BTC.json
+2026-06-12 14:12:09 [INFO] 다음 사이클까지 10초 대기...
+2026-06-12 14:12:18 [INFO] 종료 신호 수신 (15) — 다음 슬립 후 종료합니다.
+2026-06-12 14:12:19 [INFO] 데몬 종료.
