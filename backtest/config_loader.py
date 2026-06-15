@@ -62,6 +62,7 @@ class TrendConfig:
     volume_high_ratio: float  # 평균 대비 이 배수 이상 → 거래량 "많음"
     volume_low_ratio:  float  # 평균 대비 이 배수 이하 → 거래량 "적음"
     min_state_hold:    int    # 상태 전환 최소 연속 봉 수 (휩소 방지)
+    trend_filter_ma:   Optional[int] = None  # 장기 추세 필터 MA 기간. 0이면 비활성화
 
 
 @dataclass

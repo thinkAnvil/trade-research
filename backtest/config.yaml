@@ -25,6 +25,10 @@ trend:
 
   min_state_hold: 3         # 상태 전환 최소 연속 봉 수 (휩소 방지)
 
+  trend_filter_ma: 288      # 장기 추세 필터 MA 기간 (288봉 = 5분봉 기준 1일)
+                            # 종가가 이 MA 아래면 BUY 신호 전부 차단 (하락장 진입 방지)
+                            # 0 또는 생략하면 필터 비활성화
+
 # ──────────────────────────────────────────────
 # 9가지 상태별 매매 설정
 # strategy: rsi_reversal | bb_breakout | trend_follow | hold
@@ -97,5 +101,5 @@ strategies:
     squeeze_window: 5
 
   trend_follow:
-    fast_ma: 20
+    fast_ma: 35
     slow_ma: 60

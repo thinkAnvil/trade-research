@@ -35,10 +35,11 @@ class TrendMatrixStrategy(BaseStrategy):
     # ──────────────────────────────────────────────────────
 
     def generate_signals(self, df: pd.DataFrame) -> pd.DataFrame:
-        df = self._add_indicators(df)   # 1단계: RSI, MA, 볼린저 등 지표 계산
-        df = self._detect_raw_state(df) # 2단계: 봉마다 원시 상태 감지
-        df = self._apply_stability(df)  # 3단계: 휩소 방지 (연속 N봉 확인)
-        df = self._generate_by_state(df)# 4단계: 확정 상태에 맞는 신호 생성
+        df = self._add_indicators(df)      # 1단계: RSI, MA, 볼린저 등 지표 계산
+        df = self._detect_raw_state(df)    # 2단계: 봉마다 원시 상태 감지
+        df = self._apply_stability(df)     # 3단계: 휩소 방지 (연속 N봉 확인)
+        df = self._generate_by_state(df)   # 4단계: 확정 상태에 맞는 신호 생성
+        df = self._apply_trend_filter(df)  # 5단계: 장기 추세 필터 (하락장 BUY 차단)
         return df
 
     # ──────────────────────────────────────────────────────
@@ -111,6 +112,15 @@ class TrendMatrixStrategy(BaseStrategy):
             (df["ma_fast"].shift(1) >= df["ma_slow"].shift(1)) &
             (df["ma_fast"] < df["ma_slow"])
         )
+
+        # ── 장기 추세 필터용 MA ───────────────────────────────────
+        # config에 trend_filter_ma가 있으면 해당 기간 MA를 계산해둔다
+        # 5단계 _apply_trend_filter에서 BUY 차단 여부를 판단할 때 사용
+        f_ma = t.trend_filter_ma
+        if f_ma:
+            df["ma_trend"] = df["close"].rolling(f_ma).mean()
+        else:
+            df["ma_trend"] = None  # 필터 비활성화 시 None으로 표시
 
         return df
 
@@ -264,6 +274,27 @@ class TrendMatrixStrategy(BaseStrategy):
                 return "SELL"
 
         return None  # 위 조건 모두 해당 없으면 신호 없음
+
+    # ──────────────────────────────────────────────────────
+    # 5단계: 장기 추세 필터
+    # 종가가 장기 MA 아래에 있으면 BUY 신호를 모두 None으로 지운다.
+    # 하락장에서 단기적으로 "상승처럼 보이는 구간"에 진입하는 것을 방지.
+    # ──────────────────────────────────────────────────────
+
+    def _apply_trend_filter(self, df: pd.DataFrame) -> pd.DataFrame:
+        # trend_filter_ma가 0이거나 None이면 필터를 쓰지 않는다
+        if not cfg.trend.trend_filter_ma:
+            return df
+
+        # ma_trend가 NaN인 봉(초기 워밍업 구간)도 BUY 차단
+        # 종가 < 장기 MA → 하락 추세로 판단 → BUY 신호 제거
+        below_trend = df["close"] < df["ma_trend"]
+        ma_not_ready = df["ma_trend"].isna()
+        block = below_trend | ma_not_ready
+
+        # BUY 신호만 차단. 보유 중인 포지션의 SELL/STOP은 건드리지 않는다
+        df.loc[block & (df["signal"] == "BUY"), "signal"] = None
+        return df
 
 
 # ──────────────────────────────────────────────────────
