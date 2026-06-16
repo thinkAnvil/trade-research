@@ -31,6 +31,7 @@ from pathlib import Path
 import pandas as pd
 
 from common.candle_client import fetch_candles
+from common.news_filter import apply as news_filter
 from common.signal_client import TRADE_CORE_URL, send_signal
 from strategy.avg_rsi import (
     StrategyConfig,
@@ -87,6 +88,11 @@ def run_cycle(
 
     state = load_state(state_path)
     decision, next_state = decide(df, config, state)
+
+    filtered_action, filter_reason = news_filter(decision.action)
+    if filtered_action != decision.action:
+        logging.info("뉴스 필터 적용: %s → %s | %s", decision.action, filtered_action, filter_reason)
+        decision.action = filtered_action
 
     logging.info(
         "액션=%s | 사유=%s | 포지션=%s→%s | 종가=%s | RSI=%.1f | ATR=%.2f%% | 거래량=%.2fx",

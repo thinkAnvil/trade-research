@@ -114,8 +114,6 @@ class TrendMatrixStrategy(BaseStrategy):
         )
 
         # ── 장기 추세 필터용 MA ───────────────────────────────────
-        # config에 trend_filter_ma가 있으면 해당 기간 MA를 계산해둔다
-        # 5단계 _apply_trend_filter에서 BUY 차단 여부를 판단할 때 사용
         f_ma = t.trend_filter_ma
         if f_ma:
             df["ma_trend"] = df["close"].rolling(f_ma).mean()
