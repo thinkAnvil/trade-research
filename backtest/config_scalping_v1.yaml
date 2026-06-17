@@ -1,0 +1,88 @@
+# ──────────────────────────────────────────────
+# V1 스캘핑 설정 — 확신 배율만, 리스크 관리 없음
+# bear_filter / atr_stop / max_hold_minutes 모두 제거
+# ──────────────────────────────────────────────
+
+market:
+  symbol: KRW-BTC
+  unit: minutes/1
+  candle_count: 2880
+
+backtest:
+  fee_pct: 0.05
+
+trend:
+  price_lookback: 3
+  price_up_pct:   0.15
+  price_down_pct: 0.15
+  volume_ma_period: 20
+  volume_high_ratio: 2.0
+  volume_low_ratio:  0.5
+  min_state_hold: 2
+  trend_filter_ma: 60
+  # bear_filter_ma 없음
+
+states:
+  up_high:
+    strategy: trend_follow
+    position_pct: 100
+
+  up_mid:
+    strategy: trend_follow
+    position_pct: 60
+
+  up_low:
+    strategy: hold
+    position_pct: 0
+
+  down_high:
+    strategy: hold
+    position_pct: 0
+
+  down_mid:
+    strategy: hold
+    position_pct: 0
+
+  down_low:
+    strategy: rsi_reversal
+    position_pct: 30
+    rsi_oversold: 20
+    rsi_overbought: 80
+
+  flat_high:
+    strategy: bb_breakout
+    position_pct: 70
+
+  flat_mid:
+    strategy: hold
+    position_pct: 0
+
+  flat_low:
+    strategy: hold
+    position_pct: 0
+
+strategies:
+  rsi_reversal:
+    period: 7
+    oversold: 25
+    overbought: 75
+
+  bb_breakout:
+    period: 10
+    std_dev: 1.8
+    squeeze_window: 3
+
+  trend_follow:
+    fast_ma: 5
+    slow_ma: 20
+
+# atr_stop 없음
+# conviction은 V1과 동일하게 유지
+conviction:
+  volume_min:   0.5
+  volume_max:   1.5
+  total_min:    0.3
+  total_max:    1.5
+  trend_follow_bb_period: 20
+  trend_follow_bb_min:    0.7
+  trend_follow_bb_max:    1.3

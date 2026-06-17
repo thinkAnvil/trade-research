@@ -2,10 +2,12 @@
 뉴스 점수 필터: news/ 폴더의 최신 MD 파일을 읽어 BUY 신호를 차단.
 
 규칙 (너프 — BUY만 차단, SELL은 항상 통과):
-  1. localRiskOverride == true  → BUY → HOLD
-  2. recommendation == "SELL" AND finalScore <= -30  → BUY → HOLD
+  1. localRiskOverride == true       → BUY → HOLD
+  2. finalScore <= score_threshold   → BUY → HOLD (recommendation 문자열 무관)
 
-파일 없음 / 파싱 실패 / 오래됨 → 신호 그대로 통과.
+파일 없음 / 파싱 실패 → 신호 그대로 통과.
+
+임계값 및 활성화 여부는 backtest/config.yaml의 news_filter: 섹션에서 조정.
 """
 
 from __future__ import annotations
@@ -16,10 +18,10 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from backtest.config_loader import cfg
+
 _NEWS_DIR = Path(__file__).parent.parent / "news"
 _BLOCK_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.DOTALL)
-
-_SELL_SCORE_THRESHOLD = -30
 
 
 def _latest_md() -> Optional[Path]:
@@ -45,6 +47,9 @@ def apply(action: str) -> tuple[str, str]:
     action: "BUY" | "SELL" | "HOLD"
     반환: (최종 action, 사유 문자열)
     """
+    if not cfg.news_filter.enabled:
+        return action, ""
+
     if action != "BUY":
         return action, ""
 
@@ -58,12 +63,12 @@ def apply(action: str) -> tuple[str, str]:
         return action, ""
 
     override = data.get("localRiskOverride", False)
-    recommendation = data.get("recommendation", "")
     score = data.get("finalScore", 0)
+    threshold = cfg.news_filter.score_threshold
 
     logging.info(
-        "[news_filter] 파일=%s | score=%s | rec=%s | override=%s",
-        path.name, score, recommendation, override,
+        "[news_filter] 파일=%s | score=%s | override=%s | threshold=%s",
+        path.name, score, override, threshold,
     )
 
     if override:
@@ -71,8 +76,8 @@ def apply(action: str) -> tuple[str, str]:
         logging.info("[news_filter] BUY → HOLD | %s", reason)
         return "HOLD", reason
 
-    if recommendation == "SELL" and score <= _SELL_SCORE_THRESHOLD:
-        reason = f"뉴스 필터 차단: recommendation=SELL, finalScore={score} ≤ {_SELL_SCORE_THRESHOLD}"
+    if score <= threshold:
+        reason = f"뉴스 필터 차단: finalScore={score} ≤ {threshold}"
         logging.info("[news_filter] BUY → HOLD | %s", reason)
         return "HOLD", reason
 

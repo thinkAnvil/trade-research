@@ -105,3 +105,11 @@ strategies:
   trend_follow:
     fast_ma: 35
     slow_ma: 60
+
+# ──────────────────────────────────────────────
+# 뉴스 점수 필터 (news/ 폴더의 MD 파일 기반)
+# ──────────────────────────────────────────────
+news_filter:
+  enabled: true
+  score_threshold: -50        # finalScore가 이 값 이하면 recommendation 무관하게 BUY 차단
+                              # 더 낮추면 너프 (예: -60), 더 높이면 엄격 (예: -30)

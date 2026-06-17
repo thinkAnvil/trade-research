@@ -62,7 +62,36 @@ class TrendConfig:
     volume_high_ratio: float  # 평균 대비 이 배수 이상 → 거래량 "많음"
     volume_low_ratio:  float  # 평균 대비 이 배수 이하 → 거래량 "적음"
     min_state_hold:    int    # 상태 전환 최소 연속 봉 수 (휩소 방지)
-    trend_filter_ma:   Optional[int] = None  # 장기 추세 필터 MA 기간. 0이면 비활성화
+    trend_filter_ma:   Optional[int] = None  # 단기 추세 필터 MA 기간 (예: 60봉 = 1시간)
+    bear_filter_ma:    Optional[int] = None  # 하락장 차단 MA 기간 (예: 480봉 = 8시간)
+
+
+@dataclass
+class NewsFilterConfig:
+    """config.yaml의 news_filter: 섹션"""
+    enabled:         bool  # False면 필터 전체 비활성화
+    score_threshold: int   # finalScore가 이 값 이하면 BUY 차단 (recommendation 무관)
+
+
+@dataclass
+class AtrStopConfig:
+    """config.yaml의 atr_stop: 섹션. ATR 기반 동적 손절"""
+    period:     int   = 14   # ATR 계산 기간 (봉 수)
+    multiplier: float = 2.0  # 손절 거리 = ATR × multiplier
+
+
+@dataclass
+class ConvictionConfig:
+    """config.yaml의 conviction: 섹션. 전략별 포지션 크기 배율"""
+    # 공통 — 거래량 배율 (모든 전략 적용)
+    volume_min: float = 0.5
+    volume_max: float = 1.5
+    total_min:  float = 0.3
+    total_max:  float = 1.5
+    # trend_follow 전용 — BB 확장 배율 (bb_breakout·rsi_reversal은 volume만 사용)
+    trend_follow_bb_period: int   = 20
+    trend_follow_bb_min:    float = 0.7
+    trend_follow_bb_max:    float = 1.3
 
 
 @dataclass
@@ -104,9 +133,13 @@ class Config:
         # 각 섹션을 해당 데이터 클래스로 변환
         # **raw["market"] = dict를 키워드 인수로 풀어서 전달
         # 예: {"symbol": "KRW-BTC", "unit": "minutes/5", ...} → MarketConfig(symbol=..., unit=...)
-        self.market   = MarketConfig(**raw["market"])
-        self.backtest = BacktestConfig(**raw["backtest"])
-        self.trend    = TrendConfig(**raw["trend"])
+        self.market      = MarketConfig(**raw["market"])
+        self.backtest    = BacktestConfig(**raw["backtest"])
+        self.trend       = TrendConfig(**raw["trend"])
+        self.news_filter = NewsFilterConfig(**raw["news_filter"]) if "news_filter" in raw else None
+        self.conviction  = ConvictionConfig(**raw["conviction"]) if "conviction" in raw else None
+        self.atr_stop            = AtrStopConfig(**raw["atr_stop"]) if "atr_stop" in raw else None
+        self.mock_news_block_pct = int(raw.get("mock_news_block_pct", 0))
 
         # states 섹션: {상태명: {설정값 dict}} 형태
         # 각 항목을 StateConfig 객체로 변환해 dict에 저장
