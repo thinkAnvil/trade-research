@@ -10,17 +10,21 @@
 흐름:
   1. Upbit에서 최근 2880 1분봉 수집
   2. generate_signals 파이프라인 실행 (지표 계산 → 상태 감지 → 필터 → conviction)
-  3. 마지막 봉의 신호(BUY / SELL / None) 확인
-  4. BUY 또는 SELL이면 trade-core REST로 푸시
+  3. 포지션 상태 파일 로드
+  4. 포지션 보유 중: timeout / ATR 손절 체크 → 조건 충족 시 SELL 전송
+     포지션 없음:    BUY 신호 시 trade-core로 BUY 전송 + 포지션 저장
+  5. 신호 전송 시 signal_logs DB에 기록
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import signal
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
@@ -29,6 +33,9 @@ from common.candle_client import fetch_candles
 from common.signal_client import TRADE_CORE_URL, send_signal
 
 _STOP = False
+
+_DEFAULT_POSITION_DIR = Path(__file__).parent.parent.parent / "data"
+_POSITION_FILE_TMPL   = "scalping_position_{market}.json"
 
 
 def _handle_signal(signum, frame):
@@ -40,7 +47,7 @@ def _handle_signal(signum, frame):
 def setup_logging(log_dir: Path, market: str) -> None:
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = log_dir / f"scalping_{market.replace('-', '_')}.log"
-    fmt     = "%(asctime)s [%(levelname)s] %(message)s"
+    fmt = "%(asctime)s [%(levelname)s] %(message)s"
     logging.basicConfig(
         level=logging.INFO,
         format=fmt,
@@ -53,7 +60,40 @@ def setup_logging(log_dir: Path, market: str) -> None:
     logging.info("로그 파일: %s", log_file)
 
 
-def run_cycle(strategy, cfg, send: bool, trade_core_url: str) -> None:
+# ── 포지션 상태 파일 I/O ────────────────────────────────────────────────────
+
+def _position_path(market: str, data_dir: Path) -> Path:
+    return data_dir / _POSITION_FILE_TMPL.format(market=market.replace("-", "_"))
+
+
+def _load_position(path: Path) -> dict | None:
+    """보유 포지션 로드. 없으면 None."""
+    if not path.exists():
+        return None
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _save_position(path: Path, pos: dict) -> None:
+    path.write_text(json.dumps(pos, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _clear_position(path: Path) -> None:
+    if path.exists():
+        path.unlink()
+
+
+# ── 메인 사이클 ─────────────────────────────────────────────────────────────
+
+def run_cycle(
+    strategy,
+    cfg,
+    send: bool,
+    trade_core_url: str,
+    position_path: Path,
+) -> None:
     market = cfg.market.symbol
     unit   = cfg.market.unit
     count  = cfg.market.candle_count
@@ -68,20 +108,110 @@ def run_cycle(strategy, cfg, send: bool, trade_core_url: str) -> None:
     sig        = last.get("signal")
     state      = last.get("state", "unknown")
     conviction = float(last.get("conviction") or 1.0)
+    close      = float(last["close"])
+    atr_val    = last.get("atr")
+    now_utc    = datetime.now(timezone.utc)
 
     logging.info(
         "상태=%-10s | conviction=%.2f | 종가=%s | 신호=%s",
-        state, conviction, f"{last['close']:,.0f}", sig or "HOLD",
+        state, conviction, f"{close:,.0f}", sig or "HOLD",
     )
 
-    if sig in ("BUY", "SELL"):
-        if send:
-            send_signal(market, sig, trade_core_url)
+    pos = _load_position(position_path)
+
+    # ── 포지션 보유 중: 강제청산 체크 ──────────────────────────────────────
+    if pos is not None:
+        entry_price = pos["entry_price"]
+        sell_reason = None
+
+        # ATR 손절
+        stop_price = pos.get("stop_price")
+        if stop_price is not None and close <= stop_price:
+            sell_reason = f"ATR손절 | 손절가={stop_price:,.0f} | 현재가={close:,.0f}"
+
+        # 시간 초과
+        if sell_reason is None:
+            max_hold = pos.get("max_hold_minutes")
+            if max_hold is not None:
+                entry_dt = datetime.fromisoformat(pos["entry_time"])
+                held_min = (now_utc - entry_dt).total_seconds() / 60
+                if held_min >= max_hold:
+                    sell_reason = f"시간초과 | 보유={held_min:.0f}분 | 한도={max_hold}분"
+
+        # 전략 SELL 신호
+        if sell_reason is None and sig == "SELL":
+            sell_reason = f"전략신호 | state={state}"
+
+        if sell_reason:
+            logging.info("SELL 발동 | %s", sell_reason)
+            if send:
+                result = send_signal(
+                    market, "SELL", trade_core_url,
+                    price=close,
+                    state=state,
+                    conviction=conviction,
+                    reason=sell_reason,
+                    strategy="scalping",
+                )
+                if result is not None:
+                    _clear_position(position_path)
+                else:
+                    logging.warning("SELL 전송 실패 — 포지션 유지")
+            else:
+                logging.info("DryRun — SELL 전송 생략 (포지션 파일 유지)")
         else:
-            logging.info("DryRun — 전송 생략 (--send 없음)")
+            pnl = (close - entry_price) / entry_price * 100
+            logging.info(
+                "포지션 유지 | 진입가=%s | 현재가=%s | 손익=%.2f%%",
+                f"{entry_price:,.0f}", f"{close:,.0f}", pnl,
+            )
+        return
+
+    # ── 포지션 없음: BUY 신호 체크 ─────────────────────────────────────────
+    if sig == "BUY":
+        state_cfg    = cfg.state(state) if state in cfg.all_states() else None
+        max_hold     = state_cfg.max_hold_minutes if state_cfg else None
+        atr_cfg      = cfg.atr_stop
+        stop_price   = None
+        if atr_cfg and atr_val is not None and pd.notna(atr_val):
+            stop_price = close - atr_cfg.multiplier * float(atr_val)
+
+        buy_reason = f"state={state} conviction={conviction:.2f}"
+        logging.info("BUY 발동 | %s", buy_reason)
+
+        if send:
+            result = send_signal(
+                market, "BUY", trade_core_url,
+                price=close,
+                state=state,
+                conviction=conviction,
+                reason=buy_reason,
+                strategy="scalping",
+            )
+            if result is not None:
+                _save_position(position_path, {
+                    "entry_time":       now_utc.isoformat(),
+                    "entry_price":      close,
+                    "stop_price":       round(stop_price, 0) if stop_price else None,
+                    "max_hold_minutes": max_hold,
+                    "state":            state,
+                    "conviction":       conviction,
+                })
+                logging.info(
+                    "포지션 저장 | 진입가=%s | 손절가=%s | 최대보유=%s분",
+                    f"{close:,.0f}",
+                    f"{stop_price:,.0f}" if stop_price else "없음",
+                    max_hold or "무제한",
+                )
+            else:
+                logging.warning("BUY 전송 실패 — 포지션 저장 생략")
+        else:
+            logging.info("DryRun — BUY 전송 생략")
     else:
         logging.info("신호 없음 — 대기")
 
+
+# ── CLI ─────────────────────────────────────────────────────────────────────
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="스캘핑 전략 라이브 데몬")
@@ -93,6 +223,8 @@ def parse_args() -> argparse.Namespace:
                         help="설정 yaml 파일 경로 (기본값: backtest/config_scalping.yaml)")
     parser.add_argument("--log-dir",        type=Path,
                         default=Path(__file__).parent.parent.parent / "logs")
+    parser.add_argument("--data-dir",       type=Path,
+                        default=_DEFAULT_POSITION_DIR)
     parser.add_argument("--trade-core-url", default=TRADE_CORE_URL)
     return parser.parse_args()
 
@@ -100,7 +232,6 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
 
-    # config 로드 (backtest와 동일한 Config 클래스 사용)
     from backtest.config_loader import Config
     from backtest.strategies.scalping import _SCALPING_CONFIG_PATH
     import backtest.strategies.scalping as _scalping_mod
@@ -115,8 +246,9 @@ def main() -> None:
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
-    strategy = ScalpingStrategy()
-    mode     = "SEND" if args.send else "DryRun"
+    strategy      = ScalpingStrategy()
+    position_path = _position_path(cfg.market.symbol, args.data_dir)
+    mode          = "SEND" if args.send else "DryRun"
 
     logging.info(
         "데몬 시작 | 마켓=%s | 단위=%s | 봉수=%d | 간격=%ds | 모드=%s | 설정=%s",
@@ -126,7 +258,7 @@ def main() -> None:
 
     while True:
         try:
-            run_cycle(strategy, cfg, args.send, args.trade_core_url)
+            run_cycle(strategy, cfg, args.send, args.trade_core_url, position_path)
         except Exception as e:
             logging.error("사이클 오류 (계속 실행): %s", e, exc_info=True)
 

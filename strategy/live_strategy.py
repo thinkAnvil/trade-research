@@ -111,7 +111,14 @@ def run_cycle(
     should_send = send and (decision.action in {"BUY", "SELL"} or send_hold)
 
     if should_send:
-        send_signal(decision.market, decision.action, trade_core_url)
+        send_signal(
+            decision.market,
+            decision.action,
+            trade_core_url,
+            price=float(decision.close),
+            reason=decision.reason,
+            strategy="live_strategy",
+        )
     elif send and decision.action == "HOLD":
         logging.info("HOLD — 전송 생략 (--send-hold 없음)")
     else:

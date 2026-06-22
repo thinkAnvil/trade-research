@@ -1,5 +1,5 @@
 """
-전략 코어(파이썬) → 매매 코어(자바 trade-core) 매매 신호 전송.
+전략 코어(파이썬) → 매매 코어(자바 trade-core) 매매 신호 전송 + DB 기록.
 
 준비:  trade-core가 떠 있어야 함 (./start.sh)
 실행:  .venv/bin/python -m common.signal_client
@@ -7,32 +7,93 @@
 결과:  자바가 드라이런 주문을 만들고 응답(JSON)을 출력
 """
 
+import logging
+import os
 import sys
 
 import requests
 
+log = logging.getLogger(__name__)
+
 TRADE_CORE_URL = "http://localhost:8080/api/signals"
 
+_DB_DSN = (
+    f"host=localhost port=5432 dbname=autotrade_btc "
+    f"user=autotrade password={os.environ.get('DB_PASSWORD', '1459dml')}"
+)
 
-def send_signal(market: str, action: str, url: str = TRADE_CORE_URL) -> None:
-    """trade-core REST 엔드포인트로 매매 신호를 푸시한다."""
+
+def _record_signal(
+    market: str,
+    action: str,
+    http_status: int,
+    order_id: str | None,
+    price: float | None = None,
+    state: str | None = None,
+    conviction: float | None = None,
+    reason: str | None = None,
+    strategy: str | None = None,
+) -> None:
+    try:
+        import psycopg2
+        conn = psycopg2.connect(_DB_DSN)
+        try:
+            with conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        """
+                        INSERT INTO signal_logs
+                            (market, action, price, state, conviction, reason, strategy, order_id, http_status)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                        """,
+                        (market, action, price, state, conviction, reason, strategy, order_id, http_status),
+                    )
+        finally:
+            conn.close()
+    except Exception as e:
+        logging.warning("[SIGNAL-DB] 기록 실패 (무시): %s", e)
+
+
+def send_signal(
+    market: str,
+    action: str,
+    url: str = TRADE_CORE_URL,
+    *,
+    price: float | None = None,
+    state: str | None = None,
+    conviction: float | None = None,
+    reason: str | None = None,
+    strategy: str | None = None,
+) -> dict | None:
+    """trade-core REST 엔드포인트로 매매 신호를 푸시하고 DB에 기록한다."""
     payload = {"market": market, "action": action}
-    print(f"[→] 신호 전송: {payload}  →  {url}")
+    log.info("[→] 신호 전송: %s  →  %s", payload, url)
+
+    http_status = None
+    order_id = None
+    resp_json = None
 
     try:
         resp = requests.post(url, json=payload, timeout=10)
+        http_status = resp.status_code
+        log.info("[←] HTTP %s", resp.status_code)
+        try:
+            resp_json = resp.json()
+            log.info("    %s", resp_json)
+            order_id = resp_json.get("orderId")
+        except ValueError:
+            log.info("    %s", resp.text)
     except requests.exceptions.ConnectionError:
-        print("[X] 연결 실패 — trade-core가 떠 있는지 확인하세요 (./start.sh)")
-        sys.exit(1)
+        log.error("[X] 연결 실패 — trade-core가 떠 있는지 확인하세요 (./start.sh)")
+        _record_signal(market, action, 0, None, price, state, conviction, reason, strategy)
+        return None
 
-    print(f"[←] HTTP {resp.status_code}")
-    try:
-        print(f"    {resp.json()}")
-    except ValueError:
-        print(f"    {resp.text}")
+    _record_signal(market, action, http_status, order_id, price, state, conviction, reason, strategy)
+    return resp_json
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     market = sys.argv[1] if len(sys.argv) > 1 else "KRW-BTC"
     action = sys.argv[2] if len(sys.argv) > 2 else "BUY"
     send_signal(market, action.upper())
