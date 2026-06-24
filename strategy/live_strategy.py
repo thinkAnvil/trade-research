@@ -53,8 +53,11 @@ def _handle_signal(signum, frame):
 
 
 def setup_logging(log_dir: Path, market: str) -> None:
-    log_dir.mkdir(parents=True, exist_ok=True)
-    log_file = log_dir / f"live_{market.replace('-', '_')}.log"
+    # 파일 기록은 systemd(StandardOutput=append:.../live_*.log)가 담당한다.
+    # 여기서 FileHandler를 따로 두면 동일 파일에 systemd 리다이렉트와 이중 기록되어
+    # 로그가 2배로 찍힌다. 따라서 파이썬은 stdout으로만 출력한다(12-factor 로그 원칙).
+    # StreamHandler는 레코드마다 flush하므로 stdout 버퍼링 지연 없이 실시간 기록된다.
+    log_dir.mkdir(parents=True, exist_ok=True)  # systemd가 쓸 로그 디렉토리 보장
 
     fmt = "%(asctime)s [%(levelname)s] %(message)s"
     datefmt = "%Y-%m-%d %H:%M:%S"
@@ -63,12 +66,9 @@ def setup_logging(log_dir: Path, market: str) -> None:
         level=logging.INFO,
         format=fmt,
         datefmt=datefmt,
-        handlers=[
-            logging.StreamHandler(sys.stdout),
-            logging.FileHandler(log_file, encoding="utf-8"),
-        ],
+        handlers=[logging.StreamHandler(sys.stdout)],
     )
-    logging.info("로그 파일: %s", log_file)
+    logging.info("로깅 시작 (stdout→systemd 파일 캡처) | 마켓=%s", market)
 
 
 def run_cycle(

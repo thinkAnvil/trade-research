@@ -7,20 +7,49 @@
 결과:  자바가 드라이런 주문을 만들고 응답(JSON)을 출력
 """
 
+import hashlib
+import hmac
+import json
 import logging
 import os
 import sys
+import time
 
 import requests
 
 log = logging.getLogger(__name__)
 
 TRADE_CORE_URL = "http://localhost:8080/api/signals"
+SIGNAL_SECRET_ENV = "TRADECORE_SIGNAL_SECRET"
+TIMESTAMP_HEADER = "X-TradeCore-Timestamp"
+SIGNATURE_HEADER = "X-TradeCore-Signature"
 
 _DB_DSN = (
     f"host=localhost port=5432 dbname=autotrade_btc "
     f"user=autotrade password={os.environ.get('DB_PASSWORD', '1459dml')}"
 )
+
+
+def _canonical_body(payload: dict) -> bytes:
+    return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+
+def _signature_headers(body: bytes, secret: str, timestamp: int | None = None) -> dict[str, str]:
+    if not secret or not secret.strip():
+        raise ValueError(f"{SIGNAL_SECRET_ENV} is required to sign trade-core signals")
+
+    ts = str(timestamp if timestamp is not None else int(time.time()))
+    message = ts.encode("utf-8") + b"." + body
+    signature = hmac.new(secret.strip().encode("utf-8"), message, hashlib.sha256).hexdigest()
+    return {
+        "Content-Type": "application/json",
+        TIMESTAMP_HEADER: ts,
+        SIGNATURE_HEADER: signature,
+    }
+
+
+def _signal_secret() -> str:
+    return os.environ.get(SIGNAL_SECRET_ENV, "")
 
 
 def _record_signal(
@@ -74,7 +103,9 @@ def send_signal(
     resp_json = None
 
     try:
-        resp = requests.post(url, json=payload, timeout=10)
+        body = _canonical_body(payload)
+        headers = _signature_headers(body, _signal_secret())
+        resp = requests.post(url, data=body, headers=headers, timeout=10)
         http_status = resp.status_code
         log.info("[←] HTTP %s", resp.status_code)
         try:
@@ -83,6 +114,10 @@ def send_signal(
             order_id = resp_json.get("orderId")
         except ValueError:
             log.info("    %s", resp.text)
+    except ValueError as e:
+        log.error("[X] 신호 서명 실패 — %s", e)
+        _record_signal(market, action, 0, None, price, state, conviction, reason, strategy)
+        return None
     except requests.exceptions.ConnectionError:
         log.error("[X] 연결 실패 — trade-core가 떠 있는지 확인하세요 (./start.sh)")
         _record_signal(market, action, 0, None, price, state, conviction, reason, strategy)
