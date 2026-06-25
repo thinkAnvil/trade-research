@@ -24,10 +24,47 @@ TRADE_CORE_URL = "http://localhost:8080/api/signals"
 SIGNAL_SECRET_ENV = "TRADECORE_SIGNAL_SECRET"
 TIMESTAMP_HEADER = "X-TradeCore-Timestamp"
 SIGNATURE_HEADER = "X-TradeCore-Signature"
+DB_PASSWORD_ENV = "DB_PASSWORD"
+SIGNAL_LOG_DB_DSN_ENV = "SIGNAL_LOG_DB_DSN"
+SIGNAL_LOG_DB_HOST_ENV = "SIGNAL_LOG_DB_HOST"
+SIGNAL_LOG_DB_PORT_ENV = "SIGNAL_LOG_DB_PORT"
+SIGNAL_LOG_DB_NAME_ENV = "SIGNAL_LOG_DB_NAME"
+SIGNAL_LOG_DB_USER_ENV = "SIGNAL_LOG_DB_USER"
 
-_DB_DSN = (
-    f"host=localhost port=5432 dbname=autotrade_btc "
-    f"user=autotrade password={os.environ.get('DB_PASSWORD', '1459dml')}"
+SIGNAL_LOG_SCHEMA_STATEMENTS = (
+    """
+    CREATE TABLE IF NOT EXISTS signal_logs (
+        id BIGSERIAL PRIMARY KEY,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        market TEXT NOT NULL,
+        action TEXT NOT NULL,
+        price NUMERIC,
+        state TEXT,
+        conviction DOUBLE PRECISION,
+        reason TEXT,
+        strategy TEXT,
+        order_id TEXT,
+        http_status INTEGER NOT NULL
+    )
+    """,
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS market TEXT",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS action TEXT",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS price NUMERIC",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS state TEXT",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS conviction DOUBLE PRECISION",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS reason TEXT",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS strategy TEXT",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS order_id TEXT",
+    "ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS http_status INTEGER",
+    """
+    CREATE INDEX IF NOT EXISTS idx_signal_logs_created_at
+        ON signal_logs (created_at DESC)
+    """,
+    """
+    CREATE INDEX IF NOT EXISTS idx_signal_logs_market_created_at
+        ON signal_logs (market, created_at DESC)
+    """,
 )
 
 
@@ -79,6 +116,29 @@ def _signal_secret() -> str:
     return os.environ.get(SIGNAL_SECRET_ENV, "")
 
 
+def _signal_log_db_connect_args() -> tuple[tuple[str, ...], dict[str, str]]:
+    dsn = os.environ.get(SIGNAL_LOG_DB_DSN_ENV)
+    if dsn:
+        return (dsn,), {}
+
+    password = os.environ.get(DB_PASSWORD_ENV)
+    if not password:
+        raise ValueError(f"{DB_PASSWORD_ENV} or {SIGNAL_LOG_DB_DSN_ENV} is required to record signal logs")
+
+    return (), {
+        "host": os.environ.get(SIGNAL_LOG_DB_HOST_ENV, "localhost"),
+        "port": os.environ.get(SIGNAL_LOG_DB_PORT_ENV, "5432"),
+        "dbname": os.environ.get(SIGNAL_LOG_DB_NAME_ENV, "autotrade_btc"),
+        "user": os.environ.get(SIGNAL_LOG_DB_USER_ENV, "autotrade"),
+        "password": password,
+    }
+
+
+def _ensure_signal_logs_schema(cur) -> None:
+    for statement in SIGNAL_LOG_SCHEMA_STATEMENTS:
+        cur.execute(statement)
+
+
 def _record_signal(
     market: str,
     action: str,
@@ -92,10 +152,12 @@ def _record_signal(
 ) -> None:
     try:
         import psycopg2
-        conn = psycopg2.connect(_DB_DSN)
+        args, kwargs = _signal_log_db_connect_args()
+        conn = psycopg2.connect(*args, **kwargs)
         try:
             with conn:
                 with conn.cursor() as cur:
+                    _ensure_signal_logs_schema(cur)
                     cur.execute(
                         """
                         INSERT INTO signal_logs

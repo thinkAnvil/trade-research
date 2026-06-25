@@ -1,15 +1,22 @@
 import hashlib
 import hmac
 import os
+import sys
 import unittest
 from unittest.mock import patch
 
 from common.signal_client import (
+    DB_PASSWORD_ENV,
+    SIGNAL_LOG_DB_DSN_ENV,
+    SIGNAL_LOG_DB_NAME_ENV,
     SIGNAL_SECRET_ENV,
     SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
     _canonical_body,
+    _ensure_signal_logs_schema,
+    _record_signal,
     _signature_headers,
+    _signal_log_db_connect_args,
     build_idempotency_key,
     send_signal,
 )
@@ -88,6 +95,74 @@ class SignalClientSigningTest(unittest.TestCase):
         self.assertNotIn(b"position", sent_body.lower())
         record_signal.assert_called_once()
 
+
+class SignalLogDbConfigTest(unittest.TestCase):
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_signal_log_db_requires_password_or_dsn(self):
+        with self.assertRaisesRegex(ValueError, DB_PASSWORD_ENV):
+            _signal_log_db_connect_args()
+
+    @patch.dict(os.environ, {DB_PASSWORD_ENV: "secret-pw"}, clear=True)
+    def test_signal_log_db_uses_environment_password_without_fallback_secret(self):
+        args, kwargs = _signal_log_db_connect_args()
+
+        self.assertEqual(args, ())
+        self.assertEqual(kwargs["password"], "secret-pw")
+        self.assertEqual(kwargs["dbname"], "autotrade_btc")
+        self.assertNotIn("1459dml", repr(kwargs))
+
+    @patch.dict(os.environ, {SIGNAL_LOG_DB_DSN_ENV: "postgresql://example"}, clear=True)
+    def test_signal_log_db_can_use_explicit_dsn(self):
+        args, kwargs = _signal_log_db_connect_args()
+
+        self.assertEqual(args, ("postgresql://example",))
+        self.assertEqual(kwargs, {})
+
+    @patch.dict(os.environ, {DB_PASSWORD_ENV: "secret-pw", SIGNAL_LOG_DB_NAME_ENV: "autotrade_eth"}, clear=True)
+    def test_signal_log_db_name_is_configurable(self):
+        _, kwargs = _signal_log_db_connect_args()
+
+        self.assertEqual(kwargs["dbname"], "autotrade_eth")
+
+
+class SignalLogSchemaTest(unittest.TestCase):
+
+    def test_ensure_signal_logs_schema_creates_table_and_indexes(self):
+        cur = _RecordingCursor()
+
+        _ensure_signal_logs_schema(cur)
+
+        statements = "\n".join(statement for statement, _ in cur.calls)
+        self.assertIn("CREATE TABLE IF NOT EXISTS signal_logs", statements)
+        self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS http_status INTEGER", statements)
+        self.assertIn("CREATE INDEX IF NOT EXISTS idx_signal_logs_created_at", statements)
+        self.assertIn("CREATE INDEX IF NOT EXISTS idx_signal_logs_market_created_at", statements)
+
+    @patch.dict(os.environ, {DB_PASSWORD_ENV: "secret-pw"}, clear=True)
+    def test_record_signal_ensures_schema_before_insert(self):
+        fake_psycopg2 = _FakePsycopg2()
+        with patch.dict(sys.modules, {"psycopg2": fake_psycopg2}):
+            _record_signal(
+                "KRW-BTC",
+                "BUY",
+                200,
+                "order-1",
+                price=100.0,
+                state="bull",
+                conviction=0.8,
+                reason="entry",
+                strategy="scalping",
+            )
+
+        self.assertEqual(fake_psycopg2.connect_kwargs["password"], "secret-pw")
+        calls = fake_psycopg2.connection.cursor_obj.calls
+        self.assertIn("CREATE TABLE IF NOT EXISTS signal_logs", calls[0][0])
+        self.assertIn("INSERT INTO signal_logs", calls[-1][0])
+        self.assertEqual(calls[-1][1], ("KRW-BTC", "BUY", 100.0, "bull", 0.8, "entry", "scalping", "order-1", 200))
+        self.assertTrue(fake_psycopg2.connection.closed)
+
+
 class _FakeResponse:
 
     def __init__(self, status_code, payload):
@@ -97,6 +172,54 @@ class _FakeResponse:
 
     def json(self):
         return self._payload
+
+
+
+class _RecordingCursor:
+
+    def __init__(self):
+        self.calls = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def execute(self, statement, params=None):
+        self.calls.append((statement, params))
+
+
+class _FakeConnection:
+
+    def __init__(self):
+        self.cursor_obj = _RecordingCursor()
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        return False
+
+    def cursor(self):
+        return self.cursor_obj
+
+    def close(self):
+        self.closed = True
+
+
+class _FakePsycopg2:
+
+    def __init__(self):
+        self.connection = _FakeConnection()
+        self.connect_args = None
+        self.connect_kwargs = None
+
+    def connect(self, *args, **kwargs):
+        self.connect_args = args
+        self.connect_kwargs = kwargs
+        return self.connection
 
 
 class SignalClientSendTest(unittest.TestCase):
