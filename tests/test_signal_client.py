@@ -1,12 +1,16 @@
 import hashlib
 import hmac
+import os
 import unittest
+from unittest.mock import patch
 
 from common.signal_client import (
+    SIGNAL_SECRET_ENV,
     SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
     _canonical_body,
     _signature_headers,
+    send_signal,
 )
 
 
@@ -29,6 +33,77 @@ class SignalClientSigningTest(unittest.TestCase):
     def test_signature_requires_secret(self):
         with self.assertRaises(ValueError):
             _signature_headers(b"{}", "")
+
+
+class _FakeResponse:
+
+    def __init__(self, status_code, payload):
+        self.status_code = status_code
+        self._payload = payload
+        self.text = str(payload)
+
+    def json(self):
+        return self._payload
+
+
+class SignalClientSendTest(unittest.TestCase):
+
+    @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
+    @patch("common.signal_client._record_signal")
+    @patch("common.signal_client.requests.post")
+    def test_send_signal_returns_response_when_order_executed(self, post, record_signal):
+        payload = {
+            "executed": True,
+            "orderId": "order-1",
+            "side": "BUY",
+            "status": "SUBMITTED",
+            "dryRun": True,
+            "reason": "order executed",
+        }
+        post.return_value = _FakeResponse(200, payload)
+
+        result = send_signal("KRW-BTC", "BUY", "http://trade-core/api/signals")
+
+        self.assertEqual(result, payload)
+        record_signal.assert_called_once()
+        self.assertEqual(record_signal.call_args.args[3], "order-1")
+
+    @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
+    @patch("common.signal_client._record_signal")
+    @patch("common.signal_client.requests.post")
+    def test_send_signal_returns_none_when_risk_rejects_order(self, post, record_signal):
+        payload = {"executed": False, "reason": "rejected by risk policy"}
+        post.return_value = _FakeResponse(200, payload)
+
+        result = send_signal("KRW-BTC", "BUY", "http://trade-core/api/signals")
+
+        self.assertIsNone(result)
+        record_signal.assert_called_once()
+        self.assertIsNone(record_signal.call_args.args[3])
+
+    @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
+    @patch("common.signal_client._record_signal")
+    @patch("common.signal_client.requests.post")
+    def test_send_signal_returns_none_when_hold_creates_no_order(self, post, record_signal):
+        payload = {"executed": False, "reason": "HOLD - no order"}
+        post.return_value = _FakeResponse(200, payload)
+
+        result = send_signal("KRW-BTC", "HOLD", "http://trade-core/api/signals")
+
+        self.assertIsNone(result)
+        record_signal.assert_called_once()
+
+    @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
+    @patch("common.signal_client._record_signal")
+    @patch("common.signal_client.requests.post")
+    def test_send_signal_returns_none_when_http_status_fails(self, post, record_signal):
+        payload = {"executed": False, "reason": "market data fetch failed"}
+        post.return_value = _FakeResponse(502, payload)
+
+        result = send_signal("KRW-BTC", "BUY", "http://trade-core/api/signals")
+
+        self.assertIsNone(result)
+        record_signal.assert_called_once()
 
 
 if __name__ == "__main__":

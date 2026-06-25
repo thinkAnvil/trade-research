@@ -94,7 +94,7 @@ def send_signal(
     reason: str | None = None,
     strategy: str | None = None,
 ) -> dict | None:
-    """trade-core REST 엔드포인트로 매매 신호를 푸시하고 DB에 기록한다."""
+    """trade-core REST 엔드포인트로 매매 신호를 푸시하고 주문 생성 성공 시 응답을 반환한다."""
     payload = {"market": market, "action": action}
     log.info("[→] 신호 전송: %s  →  %s", payload, url)
 
@@ -124,6 +124,19 @@ def send_signal(
         return None
 
     _record_signal(market, action, http_status, order_id, price, state, conviction, reason, strategy)
+
+    if not resp_json:
+        log.warning("[X] 신호 처리 실패 — 응답 JSON 없음")
+        return None
+
+    if http_status is None or not 200 <= http_status < 300:
+        log.warning("[X] 신호 처리 실패 — HTTP %s | reason=%s", http_status, resp_json.get("reason"))
+        return None
+
+    if resp_json.get("executed") is not True:
+        log.warning("[X] 주문 미생성 — reason=%s", resp_json.get("reason"))
+        return None
+
     return resp_json
 
 
