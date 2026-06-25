@@ -62,6 +62,32 @@ class SignalClientSigningTest(unittest.TestCase):
         self.assertEqual(key1, key2)
         self.assertTrue(key1.startswith("tr-"))
 
+    @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
+    @patch("common.signal_client._record_signal")
+    @patch("common.signal_client.requests.post")
+    def test_send_signal_includes_strategy_metadata_without_order_amount(self, post, record_signal):
+        post.return_value = _FakeResponse(200, {"executed": False, "reason": "HOLD - no order"})
+
+        send_signal(
+            "KRW-BTC",
+            "HOLD",
+            "http://trade-core/api/signals",
+            strategy="scalping",
+            state="bull_high",
+            conviction=0.75,
+            reason="entry filter passed",
+            idempotency_key="fixed-key",
+        )
+
+        sent_body = post.call_args.kwargs["data"]
+        self.assertIn(b'"strategy":"scalping"', sent_body)
+        self.assertIn(b'"state":"bull_high"', sent_body)
+        self.assertIn(b'"conviction":0.75', sent_body)
+        self.assertIn(b'"reason":"entry filter passed"', sent_body)
+        self.assertNotIn(b"amount", sent_body.lower())
+        self.assertNotIn(b"position", sent_body.lower())
+        record_signal.assert_called_once()
+
 class _FakeResponse:
 
     def __init__(self, status_code, payload):

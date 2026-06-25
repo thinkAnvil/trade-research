@@ -135,7 +135,18 @@ def send_signal(
             price=price,
             conviction=conviction,
         )
-    payload = {"market": market, "action": action, "idempotencyKey": idempotency_key}
+    payload = {
+        "market": market,
+        "action": action,
+        "idempotencyKey": idempotency_key,
+    }
+    optional_fields = {
+        "strategy": strategy,
+        "state": state,
+        "conviction": conviction,
+        "reason": reason,
+    }
+    payload.update({key: value for key, value in optional_fields.items() if value is not None})
     log.info("[→] 신호 전송: %s  →  %s", payload, url)
 
     http_status = None
