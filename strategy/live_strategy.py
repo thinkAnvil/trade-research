@@ -33,6 +33,7 @@ import pandas as pd
 from common.candle_client import fetch_candles
 from common.news_filter import apply as news_filter
 from common.signal_client import TRADE_CORE_URL, send_signal
+from common.strategy_status import StrategyStatusWriter
 from strategy.avg_rsi import (
     StrategyConfig,
     StrategyState,
@@ -160,35 +161,50 @@ def main() -> None:
         logging.info("상태 파일 초기화: %s", state_path)
 
     mode = "SEND" if args.send else "DryRun"
+    status_writer = StrategyStatusWriter(
+        strategy="live_strategy",
+        market=args.market,
+        data_dir=args.data_dir,
+        interval_seconds=args.interval,
+        send_enabled=args.send,
+    )
+    status_writer.mark_started()
+    logging.info("상태 모니터링 파일: %s", status_writer.path)
     logging.info(
         "데몬 시작 | 마켓=%s | 캔들=%s | 간격=%ds | 모드=%s",
         args.market, args.unit, args.interval, mode,
     )
 
-    while True:
-        try:
-            run_cycle(
-                config=config,
-                state_path=state_path,
-                unit=args.unit,
-                count=args.count,
-                send=args.send,
-                send_hold=args.send_hold,
-                trade_core_url=args.trade_core_url,
-            )
-        except Exception as e:
-            logging.error("사이클 오류 (계속 실행): %s", e, exc_info=True)
+    try:
+        while True:
+            status_writer.mark_cycle_started()
+            try:
+                run_cycle(
+                    config=config,
+                    state_path=state_path,
+                    unit=args.unit,
+                    count=args.count,
+                    send=args.send,
+                    send_hold=args.send_hold,
+                    trade_core_url=args.trade_core_url,
+                )
+                status_writer.mark_cycle_success()
+            except Exception as e:
+                status_writer.mark_cycle_error(e)
+                logging.error("사이클 오류 (계속 실행): %s", e, exc_info=True)
 
-        if args.interval == 0 or _STOP:
-            break
+            if args.interval == 0 or _STOP:
+                break
 
-        logging.info("다음 사이클까지 %d초 대기...", args.interval)
-        time.sleep(args.interval)
+            status_writer.mark_sleeping()
+            logging.info("다음 사이클까지 %d초 대기...", args.interval)
+            time.sleep(args.interval)
 
-        if _STOP:
-            break
-
-    logging.info("데몬 종료.")
+            if _STOP:
+                break
+    finally:
+        status_writer.mark_stopped()
+        logging.info("데몬 종료.")
 
 
 if __name__ == "__main__":
