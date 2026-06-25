@@ -10,6 +10,7 @@ from common.signal_client import (
     TIMESTAMP_HEADER,
     _canonical_body,
     _signature_headers,
+    build_idempotency_key,
     send_signal,
 )
 
@@ -34,6 +35,32 @@ class SignalClientSigningTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             _signature_headers(b"{}", "")
 
+
+
+    def test_build_idempotency_key_is_stable_for_same_signal(self):
+        key1 = build_idempotency_key(
+            "KRW-BTC",
+            "BUY",
+            strategy="scalping",
+            signal_time="2026-06-25 11:00:00",
+            state="bull",
+            reason="entry",
+            price=100000000.0,
+            conviction=0.8,
+        )
+        key2 = build_idempotency_key(
+            "KRW-BTC",
+            "BUY",
+            strategy="scalping",
+            signal_time="2026-06-25 11:00:00",
+            state="bull",
+            reason="entry",
+            price=100000000.0,
+            conviction=0.8,
+        )
+
+        self.assertEqual(key1, key2)
+        self.assertTrue(key1.startswith("tr-"))
 
 class _FakeResponse:
 
@@ -62,8 +89,15 @@ class SignalClientSendTest(unittest.TestCase):
         }
         post.return_value = _FakeResponse(200, payload)
 
-        result = send_signal("KRW-BTC", "BUY", "http://trade-core/api/signals")
+        result = send_signal(
+            "KRW-BTC",
+            "BUY",
+            "http://trade-core/api/signals",
+            idempotency_key="fixed-key",
+        )
 
+        sent_body = post.call_args.kwargs["data"]
+        self.assertIn(b'"idempotencyKey":"fixed-key"', sent_body)
         self.assertEqual(result, payload)
         record_signal.assert_called_once()
         self.assertEqual(record_signal.call_args.args[3], "order-1")

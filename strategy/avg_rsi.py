@@ -292,7 +292,15 @@ def main() -> None:
     print_decision(decision, state_path, should_send)
 
     if should_send:
-        send_signal(decision.market, decision.action, args.trade_core_url)
+        send_signal(
+            decision.market,
+            decision.action,
+            args.trade_core_url,
+            price=float(decision.close),
+            reason=decision.reason,
+            strategy="avg_rsi",
+            signal_time=decision.date,
+        )
     elif args.send and decision.action == "HOLD":
         print("[i] HOLD는 기본적으로 전송하지 않습니다. 필요하면 --send-hold를 붙이세요.")
 

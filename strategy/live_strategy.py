@@ -118,6 +118,7 @@ def run_cycle(
             price=float(decision.close),
             reason=decision.reason,
             strategy="live_strategy",
+            signal_time=decision.date,
         )
     elif send and decision.action == "HOLD":
         logging.info("HOLD — 전송 생략 (--send-hold 없음)")

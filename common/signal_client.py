@@ -14,6 +14,7 @@ import logging
 import os
 import sys
 import time
+from typing import Any
 
 import requests
 
@@ -32,6 +33,32 @@ _DB_DSN = (
 
 def _canonical_body(payload: dict) -> bytes:
     return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
+
+
+def build_idempotency_key(
+    market: str,
+    action: str,
+    *,
+    strategy: str | None = None,
+    signal_time: str | int | float | None = None,
+    state: str | None = None,
+    reason: str | None = None,
+    price: float | None = None,
+    conviction: float | None = None,
+) -> str:
+    """같은 전략 신호 재시도를 같은 주문으로 묶기 위한 안정적인 key를 만든다."""
+    source: dict[str, Any] = {
+        "market": market,
+        "action": action.upper(),
+        "strategy": strategy or "manual",
+        "signalTime": str(signal_time if signal_time is not None else int(time.time())),
+        "state": state,
+        "reason": reason,
+        "price": round(float(price), 8) if price is not None else None,
+        "conviction": round(float(conviction), 6) if conviction is not None else None,
+    }
+    raw = json.dumps(source, separators=(",", ":"), sort_keys=True).encode("utf-8")
+    return "tr-" + hashlib.sha256(raw).hexdigest()[:40]
 
 
 def _signature_headers(body: bytes, secret: str, timestamp: int | None = None) -> dict[str, str]:
@@ -93,9 +120,22 @@ def send_signal(
     conviction: float | None = None,
     reason: str | None = None,
     strategy: str | None = None,
+    idempotency_key: str | None = None,
+    signal_time: str | int | float | None = None,
 ) -> dict | None:
     """trade-core REST 엔드포인트로 매매 신호를 푸시하고 주문 생성 성공 시 응답을 반환한다."""
-    payload = {"market": market, "action": action}
+    if idempotency_key is None:
+        idempotency_key = build_idempotency_key(
+            market,
+            action,
+            strategy=strategy,
+            signal_time=signal_time,
+            state=state,
+            reason=reason,
+            price=price,
+            conviction=conviction,
+        )
+    payload = {"market": market, "action": action, "idempotencyKey": idempotency_key}
     log.info("[→] 신호 전송: %s  →  %s", payload, url)
 
     http_status = None

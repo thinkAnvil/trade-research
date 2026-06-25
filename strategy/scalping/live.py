@@ -152,6 +152,7 @@ def run_cycle(
                     conviction=conviction,
                     reason=sell_reason,
                     strategy="scalping",
+                    signal_time=str(last["date"]),
                 )
                 if result is not None:
                     _clear_position(position_path)
@@ -187,6 +188,7 @@ def run_cycle(
                 conviction=conviction,
                 reason=buy_reason,
                 strategy="scalping",
+                signal_time=str(last["date"]),
             )
             if result is not None:
                 _save_position(position_path, {
