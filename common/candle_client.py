@@ -34,7 +34,8 @@ def fetch_candles(market: str, unit: str, count: int,
          None이면 현재 시각 기준으로 가장 최근 캔들부터 수집
     """
     rows = []
-    to_param = end  # 첫 요청의 기준 시각. None이면 최신부터
+    to_param = end
+    # 첫 요청의 기준 시각. None이면 최신부터
 
     while len(rows) < count:
         need = min(200, count - len(rows))
@@ -49,7 +50,9 @@ def fetch_candles(market: str, unit: str, count: int,
             break
 
         rows.extend(batch)
-        to_param = batch[-1]["candle_date_time_utc"]  # 다음 페이지는 이 시각 이전부터
+        to_param = batch[-1]["candle_date_time_utc"]
+        # 다음 페이지는 이 시각 이전부터
+
         time.sleep(0.2)
 
     df = pd.DataFrame(rows)

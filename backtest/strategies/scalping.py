@@ -23,7 +23,8 @@ from backtest.strategies.engine import BaseStrategy, FEE
 _SCALPING_CONFIG_PATH = Path(__file__).parent.parent / "config_scalping.yaml"
 scfg = Config(_SCALPING_CONFIG_PATH)
 
-_mock_news_block_pct: int = 0  # CLI --news-block 으로 override
+_mock_news_block_pct: int = 0
+# CLI --news-block 으로 override
 
 
 class ScalpingStrategy(BaseStrategy):
@@ -323,16 +324,23 @@ class ScalpingStrategy(BaseStrategy):
         signals_log   = []
         trades_log    = []
         positions     = []
-        cash          = 1.0   # 가용 자본 (전체 자본 = 1.0 기준)
-        equity_curve  = []    # 바(bar)별 포트폴리오 시가평가액
+        cash          = 1.0
+        # 가용 자본 (전체 자본 = 1.0 기준)
+
+        equity_curve  = []
+        # 바(bar)별 포트폴리오 시가평가액
 
         def _close_position(pos, xp, result_label, remark):
             nonlocal cash
             ep          = pos["entry_price"]
             actual      = pos["actual_size"]
             raw_pnl     = (xp - ep) / ep - 2 * FEE
-            port_pnl    = raw_pnl * actual          # 포트폴리오 기여분
-            cash       += actual * (1 + raw_pnl)    # 자본 회수
+            port_pnl    = raw_pnl * actual
+            # 포트폴리오 기여분
+
+            cash       += actual * (1 + raw_pnl)
+            # 자본 회수
+
             trades_log.append({
                 "entry_time":  pos["entry_time"],
                 "exit_time":   str(row["date"]),
@@ -400,7 +408,9 @@ class ScalpingStrategy(BaseStrategy):
                 # 잔여 현금 이상은 투입 불가 (레버리지 없음)
                 actual_size = min(position_size, max(cash, 0.0))
                 if actual_size <= 0:
-                    pass  # 현금 소진 시 진입 스킵
+                    pass
+                    # 현금 소진 시 진입 스킵
+
                 else:
                     cash -= actual_size
                     positions.append({
@@ -436,7 +446,9 @@ class ScalpingStrategy(BaseStrategy):
             )
             equity_curve.append(cash + open_mtm)
 
-        self._equity_curve = equity_curve  # _calc_summary에서 사용
+        self._equity_curve = equity_curve
+        # _calc_summary에서 사용
+
         return signals_log, trades_log
 
     def _calc_summary(self, trades: list[dict]) -> dict:
@@ -506,9 +518,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.config:
-        scfg = Config(Path(args.config))           # 모듈 전역 scfg 덮어쓰기
+        scfg = Config(Path(args.config))
+        # 모듈 전역 scfg 덮어쓰기
+
     if args.news_block is not None:
-        _mock_news_block_pct = args.news_block     # 모듈 전역 변수 덮어쓰기
+        _mock_news_block_pct = args.news_block
+        # 모듈 전역 변수 덮어쓰기
 
     if args.show_states:
         show_states(args.market, args.unit)

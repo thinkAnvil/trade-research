@@ -13,12 +13,18 @@ backtest/config.yaml 을 읽어 설정값을 파이썬 객체로 제공한다.
     cfg.strategy_params("rsi_reversal")   # {"period": 14, ...}
 """
 
-from __future__ import annotations  # 타입 힌트에서 클래스 자기 자신을 참조할 때 필요
-from dataclasses import dataclass   # 데이터만 담는 클래스를 간편하게 만드는 데코레이터
-from pathlib import Path
-from typing import Optional         # 값이 있을 수도, None일 수도 있는 타입 표현
+from __future__ import annotations
+# 타입 힌트에서 클래스 자기 자신을 참조할 때 필요
 
-import yaml  # pip install pyyaml. yaml 파일을 파이썬 dict로 파싱
+from dataclasses import dataclass
+# 데이터만 담는 클래스를 간편하게 만드는 데코레이터
+
+from pathlib import Path
+from typing import Optional
+# 값이 있을 수도, None일 수도 있는 타입 표현
+
+import yaml
+# pip install pyyaml. yaml 파일을 파이썬 dict로 파싱
 
 # config.yaml의 절대 경로
 # __file__ = 현재 파일(config_loader.py)의 경로
@@ -36,15 +42,21 @@ CONFIG_PATH = Path(__file__).parent / "config.yaml"
 @dataclass
 class MarketConfig:
     """config.yaml의 market: 섹션"""
-    symbol:       str  # 종목 코드 (예: "KRW-BTC")
-    unit:         str  # 캔들 단위 (예: "minutes/5")
-    candle_count: int  # 수집할 캔들 수
+    symbol:       str
+    # 종목 코드 (예: "KRW-BTC")
+
+    unit:         str
+    # 캔들 단위 (예: "minutes/5")
+
+    candle_count: int
+    # 수집할 캔들 수
 
 
 @dataclass
 class BacktestConfig:
     """config.yaml의 backtest: 섹션"""
-    fee_pct: float  # 수수료 % (0.05 = 0.05%)
+    fee_pct: float
+    # 수수료 % (0.05 = 0.05%)
 
     @property
     def fee_rate(self) -> float:
@@ -55,29 +67,52 @@ class BacktestConfig:
 @dataclass
 class TrendConfig:
     """config.yaml의 trend: 섹션. 추세 감지 기준값"""
-    price_lookback:    int    # 가격 방향 판단에 쓸 봉 수 (예: 5 → 최근 5봉 누적)
-    price_up_pct:      float  # 이 % 이상 상승이면 UP으로 분류
-    price_down_pct:    float  # 이 % 이상 하락이면 DOWN으로 분류 (절댓값)
-    volume_ma_period:  int    # 거래량 이동평균 기간 (예: 20봉 평균)
-    volume_high_ratio: float  # 평균 대비 이 배수 이상 → 거래량 "많음"
-    volume_low_ratio:  float  # 평균 대비 이 배수 이하 → 거래량 "적음"
-    min_state_hold:    int    # 상태 전환 최소 연속 봉 수 (휩소 방지)
-    trend_filter_ma:   Optional[int] = None  # 단기 추세 필터 MA 기간 (예: 60봉 = 1시간)
-    bear_filter_ma:    Optional[int] = None  # 하락장 차단 MA 기간 (예: 480봉 = 8시간)
+    price_lookback:    int
+    # 가격 방향 판단에 쓸 봉 수 (예: 5 → 최근 5봉 누적)
+
+    price_up_pct:      float
+    # 이 % 이상 상승이면 UP으로 분류
+
+    price_down_pct:    float
+    # 이 % 이상 하락이면 DOWN으로 분류 (절댓값)
+
+    volume_ma_period:  int
+    # 거래량 이동평균 기간 (예: 20봉 평균)
+
+    volume_high_ratio: float
+    # 평균 대비 이 배수 이상 → 거래량 "많음"
+
+    volume_low_ratio:  float
+    # 평균 대비 이 배수 이하 → 거래량 "적음"
+
+    min_state_hold:    int
+    # 상태 전환 최소 연속 봉 수 (휩소 방지)
+
+    trend_filter_ma:   Optional[int] = None
+    # 단기 추세 필터 MA 기간 (예: 60봉 = 1시간)
+
+    bear_filter_ma:    Optional[int] = None
+    # 하락장 차단 MA 기간 (예: 480봉 = 8시간)
 
 
 @dataclass
 class NewsFilterConfig:
     """config.yaml의 news_filter: 섹션"""
-    enabled:         bool  # False면 필터 전체 비활성화
-    score_threshold: int   # finalScore가 이 값 이하면 BUY 차단 (recommendation 무관)
+    enabled:         bool
+    # False면 필터 전체 비활성화
+
+    score_threshold: int
+    # finalScore가 이 값 이하면 BUY 차단 (recommendation 무관)
 
 
 @dataclass
 class AtrStopConfig:
     """config.yaml의 atr_stop: 섹션. ATR 기반 동적 손절"""
-    period:     int   = 14   # ATR 계산 기간 (봉 수)
-    multiplier: float = 2.0  # 손절 거리 = ATR × multiplier
+    period:     int   = 14
+    # ATR 계산 기간 (봉 수)
+
+    multiplier: float = 2.0
+    # 손절 거리 = ATR × multiplier
 
 
 @dataclass
@@ -100,13 +135,26 @@ class StateConfig:
     config.yaml의 states: 섹션 안의 각 상태 설정.
     예: flat_mid, up_high, down_low 등 9가지
     """
-    name:              str            # 상태 이름 (예: "flat_mid")
-    strategy:          str            # 사용할 전략 이름 (예: "rsi_reversal")
-    position_pct:      int            # 포지션 크기 %. 0이면 거래 안 함
-    stop_loss_pct:     Optional[float] = None  # 손절 %. None이면 손절 없음
-    max_hold_minutes:  Optional[int]   = None  # 최대 보유 시간. None이면 무제한
-    rsi_oversold:      Optional[int]   = None  # 상태별 RSI 과매도 기준 (없으면 전략 기본값 사용)
-    rsi_overbought:    Optional[int]   = None  # 상태별 RSI 과매수 기준
+    name:              str
+    # 상태 이름 (예: "flat_mid")
+
+    strategy:          str
+    # 사용할 전략 이름 (예: "rsi_reversal")
+
+    position_pct:      int
+    # 포지션 크기 %. 0이면 거래 안 함
+
+    stop_loss_pct:     Optional[float] = None
+    # 손절 %. None이면 손절 없음
+
+    max_hold_minutes:  Optional[int]   = None
+    # 최대 보유 시간. None이면 무제한
+
+    rsi_oversold:      Optional[int]   = None
+    # 상태별 RSI 과매도 기준 (없으면 전략 기본값 사용)
+
+    rsi_overbought:    Optional[int]   = None
+    # 상태별 RSI 과매수 기준
 
     @property
     def active(self) -> bool:

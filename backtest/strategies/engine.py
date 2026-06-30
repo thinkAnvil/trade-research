@@ -13,11 +13,14 @@
 
 # ABC: Abstract Base Class. 추상 클래스를 만들기 위한 파이썬 내장 모듈
 from abc import ABC, abstractmethod
-from pathlib import Path  # 파일 경로를 다루는 모듈 (문자열보다 안전)
+from pathlib import Path
+# 파일 경로를 다루는 모듈 (문자열보다 안전)
 
-import pandas as pd  # 표(DataFrame) 형태로 캔들 데이터를 다루는 라이브러리
+import pandas as pd
+# 표(DataFrame) 형태로 캔들 데이터를 다루는 라이브러리
 
-from common import store  # SQLite 저장소 모듈 (common/store.py)
+from common import store
+# SQLite 저장소 모듈 (common/store.py)
 
 
 # 거래당 수수료율. 업비트 원화마켓 기준 0.05%
@@ -121,12 +124,18 @@ class BaseStrategy(ABC):
         현재 구조: 한 번에 하나의 포지션만 보유 가능 (단순 롱 전용)
         position이 None이면 미보유, dict이면 보유 중.
         """
-        signals_log = []  # 신호 발생 기록 (BUY/SELL/STOP 이벤트)
-        trades_log  = []  # 완결된 거래 기록 (진입~청산 1쌍)
-        position    = None  # 현재 보유 포지션. None = 미보유
+        signals_log = []
+        # 신호 발생 기록 (BUY/SELL/STOP 이벤트)
+
+        trades_log  = []
+        # 완결된 거래 기록 (진입~청산 1쌍)
+
+        position    = None
+        # 현재 보유 포지션. None = 미보유
 
         for _, row in df.iterrows():
-            sig = row.get("signal")  # 이 봉의 신호: "BUY" | "SELL" | None
+            sig = row.get("signal")
+            # 이 봉의 신호: "BUY" | "SELL" | None
 
             # ── 손절 체크 (SELL 신호보다 먼저 확인) ──────────────
             # 포지션 보유 중이고 stop_loss 설정이 있을 때만 실행
@@ -139,7 +148,9 @@ class BaseStrategy(ABC):
                 # 실전에서는 저가를 찍는 순간 손절가에 체결된다고 가정
                 if row["low"] <= stop_price:
                     ep  = position["entry_price"]
-                    xp  = stop_price  # 실제 체결은 손절가로
+                    xp  = stop_price
+                    # 실제 체결은 손절가로
+
                     # 수익률 = (청산가 - 진입가) / 진입가 - 수수료×2
                     pnl = (xp - ep) / ep - 2 * FEE
                     trades_log.append({
@@ -148,7 +159,9 @@ class BaseStrategy(ABC):
                         "entry_price": ep,
                         "exit_price":  round(xp, 0),
                         "pnl_pct":     round(pnl * 100, 4),
-                        "result":      "STOP",  # 손절 구분용
+                        "result":      "STOP",
+                        # 손절 구분용
+
                     })
                     signals_log.append({
                         "time":   str(row["date"]),
@@ -156,7 +169,9 @@ class BaseStrategy(ABC):
                         "price":  xp,
                         "remark": f"stop={self.stop_loss}%",
                     })
-                    position = None  # 포지션 청산
+                    position = None
+                    # 포지션 청산
+
                     # 같은 봉에서 바로 재진입하지 않도록 다음 봉으로 넘김
                     continue
 
@@ -179,7 +194,9 @@ class BaseStrategy(ABC):
             # SELL 신호이고 포지션이 있을 때만 청산
             elif sig == "SELL" and position is not None:
                 ep  = position["entry_price"]
-                xp  = row["close"]  # 이 봉의 종가로 청산
+                xp  = row["close"]
+                # 이 봉의 종가로 청산
+
                 # 수익률 = (청산가 - 진입가) / 진입가 - 수수료×2 (매수+매도 각 1회)
                 pnl = (xp - ep) / ep - 2 * FEE
                 trades_log.append({
@@ -196,7 +213,8 @@ class BaseStrategy(ABC):
                     "price":  xp,
                     "remark": f"pnl={pnl*100:.2f}%",
                 })
-                position = None  # 포지션 청산
+                position = None
+                # 포지션 청산
 
         return signals_log, trades_log
 
@@ -206,26 +224,38 @@ class BaseStrategy(ABC):
             # 거래가 한 번도 없으면 모두 0 반환
             return {"total_trades": 0, "win_rate": 0.0, "total_return": 0.0, "mdd": 0.0}
 
-        pnls = [t["pnl_pct"] for t in trades]  # 거래별 수익률 목록
-        wins = sum(1 for p in pnls if p > 0)    # 수익이 난 거래 수
+        pnls = [t["pnl_pct"] for t in trades]
+        # 거래별 수익률 목록
+
+        wins = sum(1 for p in pnls if p > 0)
+        # 수익이 난 거래 수
 
         # 자산 곡선(equity curve) 계산
         # 1.0에서 시작해서 거래마다 수익률을 곱해나감
         # 예) 1.0 × 1.003 × 0.997 × ... = 최종 자산 배율
         equity = 1.0
-        peak   = 1.0   # 지금까지의 최고 자산
-        mdd    = 0.0   # MDD (최대낙폭): 고점 대비 최대 손실 %
+        peak   = 1.0
+        # 지금까지의 최고 자산
+
+        mdd    = 0.0
+        # MDD (최대낙폭): 고점 대비 최대 손실 %
 
         for p in pnls:
-            equity *= (1 + p / 100)          # 수익률 반영
-            peak    = max(peak, equity)       # 신고점 갱신
+            equity *= (1 + p / 100)
+            # 수익률 반영
+
+            peak    = max(peak, equity)
+            # 신고점 갱신
+
             # 현재 자산이 고점 대비 얼마나 빠졌는지
             mdd = min(mdd, (equity - peak) / peak * 100)
 
         return {
             "total_trades": len(trades),
             "win_rate":     round(wins / len(trades) * 100, 1),
-            "total_return": round((equity - 1) * 100, 2),  # 최종 수익률 %
+            "total_return": round((equity - 1) * 100, 2),
+            # 최종 수익률 %
+
             "mdd":          round(mdd, 2),
         }
 

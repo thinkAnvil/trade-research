@@ -14,13 +14,17 @@ import argparse
 
 import pandas as pd
 
-from backtest.config_loader import cfg, StateConfig  # 설정값 싱글톤
-from backtest.strategies.engine import BaseStrategy  # 공통 백테스트 엔진
+from backtest.config_loader import cfg, StateConfig
+# 설정값 싱글톤
+
+from backtest.strategies.engine import BaseStrategy
+# 공통 백테스트 엔진
 
 
 class TrendMatrixStrategy(BaseStrategy):
 
-    name = "trend_matrix"  # DB 저장 시 사용되는 전략 이름
+    name = "trend_matrix"
+    # DB 저장 시 사용되는 전략 이름
 
     def __init__(self, market=None, unit=None):
         # market/unit을 따로 안 넘기면 config.yaml의 기본값 사용
@@ -35,11 +39,21 @@ class TrendMatrixStrategy(BaseStrategy):
     # ──────────────────────────────────────────────────────
 
     def generate_signals(self, df: pd.DataFrame) -> pd.DataFrame:
-        df = self._add_indicators(df)      # 1단계: RSI, MA, 볼린저 등 지표 계산
-        df = self._detect_raw_state(df)    # 2단계: 봉마다 원시 상태 감지
-        df = self._apply_stability(df)     # 3단계: 휩소 방지 (연속 N봉 확인)
-        df = self._generate_by_state(df)   # 4단계: 확정 상태에 맞는 신호 생성
-        df = self._apply_trend_filter(df)  # 5단계: 장기 추세 필터 (하락장 BUY 차단)
+        df = self._add_indicators(df)
+        # 1단계: RSI, MA, 볼린저 등 지표 계산
+
+        df = self._detect_raw_state(df)
+        # 2단계: 봉마다 원시 상태 감지
+
+        df = self._apply_stability(df)
+        # 3단계: 휩소 방지 (연속 N봉 확인)
+
+        df = self._generate_by_state(df)
+        # 4단계: 확정 상태에 맞는 신호 생성
+
+        df = self._apply_trend_filter(df)
+        # 5단계: 장기 추세 필터 (하락장 BUY 차단)
+
         return df
 
     # ──────────────────────────────────────────────────────
@@ -49,10 +63,17 @@ class TrendMatrixStrategy(BaseStrategy):
 
     def _add_indicators(self, df: pd.DataFrame) -> pd.DataFrame:
         # config.yaml에서 각 전략의 파라미터를 읽어온다
-        t     = cfg.trend                          # 추세 감지 기준
-        s_rsi = cfg.strategy_params("rsi_reversal")  # RSI 전략 기본값
-        s_bb  = cfg.strategy_params("bb_breakout")   # 볼린저 전략 기본값
-        s_ma  = cfg.strategy_params("trend_follow")  # MA 추세추종 기본값
+        t     = cfg.trend
+        # 추세 감지 기준
+
+        s_rsi = cfg.strategy_params("rsi_reversal")
+        # RSI 전략 기본값
+
+        s_bb  = cfg.strategy_params("bb_breakout")
+        # 볼린저 전략 기본값
+
+        s_ma  = cfg.strategy_params("trend_follow")
+        # MA 추세추종 기본값
 
         # ── 가격 방향 판단용: 최근 N봉 누적 수익률 ──────────────
         # pct_change(5): 5봉 전 종가 대비 현재 종가의 변화율(%)
@@ -67,37 +88,64 @@ class TrendMatrixStrategy(BaseStrategy):
 
         # ── RSI (Relative Strength Index) ────────────────────────
         # 최근 N봉 중 상승한 평균 / 하락한 평균의 비율로 과매수/과매도를 판단
-        period = s_rsi["period"]  # 기본 14봉
-        delta  = df["close"].diff()  # 봉마다 종가 변화량
-        gain   = delta.clip(lower=0).rolling(period).mean()  # 오른 봉들의 평균 상승폭
-        loss   = (-delta.clip(upper=0)).rolling(period).mean()  # 내린 봉들의 평균 하락폭
-        rs     = gain / loss.replace(0, float("nan"))  # 0으로 나누기 방지
+        period = s_rsi["period"]
+        # 기본 14봉
+
+        delta  = df["close"].diff()
+        # 봉마다 종가 변화량
+
+        gain   = delta.clip(lower=0).rolling(period).mean()
+        # 오른 봉들의 평균 상승폭
+
+        loss   = (-delta.clip(upper=0)).rolling(period).mean()
+        # 내린 봉들의 평균 하락폭
+
+        rs     = gain / loss.replace(0, float("nan"))
+        # 0으로 나누기 방지
+
         df["rsi"] = 100 - 100 / (1 + rs)
         # RSI 해석: 70 이상 → 과매수(너무 많이 오름), 30 이하 → 과매도(너무 많이 내림)
 
         # ── 볼린저밴드 ──────────────────────────────────────────
-        bb_p  = s_bb["period"]       # 기본 20봉
-        std_d = s_bb["std_dev"]      # 기본 표준편차 2배
-        sq_w  = s_bb["squeeze_window"]  # 수축 감지 윈도우 5봉
-        mid   = df["close"].rolling(bb_p).mean()   # 중간선 (20봉 이동평균)
-        std   = df["close"].rolling(bb_p).std()    # 표준편차
+        bb_p  = s_bb["period"]
+        # 기본 20봉
 
-        df["bb_upper"] = mid + std_d * std  # 상단선 = 중간 + 2σ
-        df["bb_lower"] = mid - std_d * std  # 하단선 = 중간 - 2σ
+        std_d = s_bb["std_dev"]
+        # 기본 표준편차 2배
+
+        sq_w  = s_bb["squeeze_window"]
+        # 수축 감지 윈도우 5봉
+
+        mid   = df["close"].rolling(bb_p).mean()
+        # 중간선 (20봉 이동평균)
+
+        std   = df["close"].rolling(bb_p).std()
+        # 표준편차
+
+        df["bb_upper"] = mid + std_d * std
+        # 상단선 = 중간 + 2σ
+
+        df["bb_lower"] = mid - std_d * std
+        # 하단선 = 중간 - 2σ
 
         # 밴드폭 = (상단 - 하단) / 중간. 작을수록 변동성이 줄어든 것 (수축)
         bw     = (df["bb_upper"] - df["bb_lower"]) / mid
         # 최근 5봉 중 밴드폭이 최소인 봉 = 수축 직전 상태
         bw_min = bw.rolling(sq_w).min()
-        df["bb_squeeze"] = bw == bw_min  # True인 봉이 수축 발생 봉
+        df["bb_squeeze"] = bw == bw_min
+        # True인 봉이 수축 발생 봉
 
         # 신호 생성 시 이전 봉의 밴드 기준으로 돌파 여부를 판단하기 위해 shift
         df["bb_upper_prev"] = df["bb_upper"].shift(1)
         df["bb_lower_prev"] = df["bb_lower"].shift(1)
 
         # ── MA 교차 ──────────────────────────────────────────────
-        fast = s_ma["fast_ma"]  # 빠른 이동평균 (기본 20봉)
-        slow = s_ma["slow_ma"]  # 느린 이동평균 (기본 60봉)
+        fast = s_ma["fast_ma"]
+        # 빠른 이동평균 (기본 20봉)
+
+        slow = s_ma["slow_ma"]
+        # 느린 이동평균 (기본 60봉)
+
         df["ma_fast"] = df["close"].rolling(fast).mean()
         df["ma_slow"] = df["close"].rolling(slow).mean()
 
@@ -118,7 +166,8 @@ class TrendMatrixStrategy(BaseStrategy):
         if f_ma:
             df["ma_trend"] = df["close"].rolling(f_ma).mean()
         else:
-            df["ma_trend"] = None  # 필터 비활성화 시 None으로 표시
+            df["ma_trend"] = None
+            # 필터 비활성화 시 None으로 표시
 
         return df
 
@@ -128,27 +177,40 @@ class TrendMatrixStrategy(BaseStrategy):
     # ──────────────────────────────────────────────────────
 
     def _detect_raw_state(self, df: pd.DataFrame) -> pd.DataFrame:
-        t = cfg.trend  # 기준값 로드
+        t = cfg.trend
+        # 기준값 로드
 
         def price_dir(chg):
             """가격 변화율(%) → 방향 문자열"""
             if pd.isna(chg):
-                return None  # 지표가 아직 계산 안 된 초기 봉
-            if chg >= t.price_up_pct:    # 예) +0.3% 이상
+                return None
+                # 지표가 아직 계산 안 된 초기 봉
+
+            if chg >= t.price_up_pct:
+                # 예) +0.3% 이상
+
                 return "up"
-            if chg <= -t.price_down_pct: # 예) -0.3% 이하
+            if chg <= -t.price_down_pct:
+                # 예) -0.3% 이하
+
                 return "down"
-            return "flat"                # 그 사이 → 횡보
+            return "flat"
+            # 그 사이 → 횡보
 
         def vol_level(ratio):
             """거래량 비율 → 수준 문자열"""
             if pd.isna(ratio):
                 return None
-            if ratio >= t.volume_high_ratio:  # 예) 평균의 2배 이상
+            if ratio >= t.volume_high_ratio:
+                # 예) 평균의 2배 이상
+
                 return "high"
-            if ratio <= t.volume_low_ratio:   # 예) 평균의 0.5배 이하
+            if ratio <= t.volume_low_ratio:
+                # 예) 평균의 0.5배 이하
+
                 return "low"
-            return "mid"                      # 그 사이 → 보통
+            return "mid"
+            # 그 사이 → 보통
 
         # 각 봉에 가격 방향과 거래량 수준을 컬럼으로 추가
         df["price_dir"] = df["price_chg_pct"].map(price_dir)
@@ -175,9 +237,14 @@ class TrendMatrixStrategy(BaseStrategy):
     # ──────────────────────────────────────────────────────
 
     def _apply_stability(self, df: pd.DataFrame) -> pd.DataFrame:
-        min_hold  = cfg.trend.min_state_hold  # 기본 3봉
-        raw       = df["raw_state"].tolist()  # 원시 상태 리스트
-        effective = [None] * len(raw)         # 확정 상태 리스트 (결과물)
+        min_hold  = cfg.trend.min_state_hold
+        # 기본 3봉
+
+        raw       = df["raw_state"].tolist()
+        # 원시 상태 리스트
+
+        effective = [None] * len(raw)
+        # 확정 상태 리스트 (결과물)
 
         for i in range(len(raw)):
             if i == 0:
@@ -191,16 +258,25 @@ class TrendMatrixStrategy(BaseStrategy):
 
             # 윈도우 안의 상태가 전부 같고 None이 없으면 → 상태 전환 확정
             all_same = (
-                len(set(w for w in window if w)) == 1  # 고유 상태가 1가지
-                and None not in window                  # None 없음
+                len(set(w for w in window if w)) == 1
+                # 고유 상태가 1가지
+
+                and None not in window
+                # None 없음
+
             )
 
             if all_same:
-                effective[i] = raw[i]          # 새 상태로 전환
-            else:
-                effective[i] = effective[i - 1]  # 이전 확정 상태 유지
+                effective[i] = raw[i]
+                # 새 상태로 전환
 
-        df["state"] = effective  # 확정된 상태를 새 컬럼으로 추가
+            else:
+                effective[i] = effective[i - 1]
+                # 이전 확정 상태 유지
+
+        df["state"] = effective
+        # 확정된 상태를 새 컬럼으로 추가
+
         return df
 
     # ──────────────────────────────────────────────────────
@@ -209,7 +285,8 @@ class TrendMatrixStrategy(BaseStrategy):
     # ──────────────────────────────────────────────────────
 
     def _generate_by_state(self, df: pd.DataFrame) -> pd.DataFrame:
-        df["signal"] = None  # 기본값은 신호 없음
+        df["signal"] = None
+        # 기본값은 신호 없음
 
         for i, row in df.iterrows():
             state_name = row.get("state")
@@ -245,17 +322,25 @@ class TrendMatrixStrategy(BaseStrategy):
             overbought = state.rsi_overbought or params.get("overbought", 70)
             rsi = row.get("rsi")
             if pd.isna(rsi):
-                return None  # 지표 미계산 구간은 신호 없음
-            if rsi < oversold:    # 너무 많이 내렸다 → 반등 기대 → 매수
+                return None
+                # 지표 미계산 구간은 신호 없음
+
+            if rsi < oversold:
+                # 너무 많이 내렸다 → 반등 기대 → 매수
+
                 return "BUY"
-            if rsi > overbought:  # 너무 많이 올랐다 → 되돌림 기대 → 매도
+            if rsi > overbought:
+                # 너무 많이 올랐다 → 되돌림 기대 → 매도
+
                 return "SELL"
 
         elif strategy == "bb_breakout":
             # 수축(squeeze)이 발생한 봉에서만 신호 생성
             # 수축 = 변동성이 줄어든 상태 → 곧 큰 움직임이 올 것을 기대
             if not row.get("bb_squeeze"):
-                return None  # 수축 아니면 신호 없음
+                return None
+                # 수축 아니면 신호 없음
+
             # 이전 봉의 상단밴드를 현재 종가가 넘으면 → 상방 돌파 → 매수
             if row["close"] > row["bb_upper_prev"]:
                 return "BUY"
@@ -271,7 +356,8 @@ class TrendMatrixStrategy(BaseStrategy):
             if row.get("dead_cross"):
                 return "SELL"
 
-        return None  # 위 조건 모두 해당 없으면 신호 없음
+        return None
+        # 위 조건 모두 해당 없으면 신호 없음
 
     # ──────────────────────────────────────────────────────
     # 5단계: 장기 추세 필터
