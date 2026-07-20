@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import datetime
 import json
 import logging
 import re
@@ -42,6 +43,23 @@ def _parse_json(path: Path) -> Optional[dict]:
         return None
 
 
+def _check_freshness(path: Path, max_hours: float = 24.0) -> bool:
+    """파일명 btc-news-score-YYYY-MM-DD-HHMM-KST.md 에서 시각을 추출하여 신선도(TTL) 검사."""
+    try:
+        m = re.search(r"(\d{4}-\d{2}-\d{2}-\d{4})", path.name)
+        if not m:
+            return True
+        dt_str = m.group(1)
+        file_dt = datetime.datetime.strptime(dt_str, "%Y-%m-%d-%H%M")
+        age_hours = (datetime.datetime.now() - file_dt).total_seconds() / 3600.0
+        if age_hours > max_hours:
+            logging.warning("[news_filter] 오래된 뉴스 리포트 감지 (%s, 경과 시간: %.1fh)", path.name, age_hours)
+            return False
+    except Exception as e:
+        logging.debug("[news_filter] 신선도 검사 에러 무시: %s", e)
+    return True
+
+
 def apply(action: str) -> tuple[str, str]:
     """
     action: "BUY" | "SELL" | "HOLD"
@@ -57,6 +75,8 @@ def apply(action: str) -> tuple[str, str]:
     if path is None:
         logging.info("[news_filter] 뉴스 파일 없음 — 신호 통과")
         return action, ""
+
+    _check_freshness(path)
 
     data = _parse_json(path)
     if data is None:

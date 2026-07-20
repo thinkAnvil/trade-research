@@ -30,6 +30,7 @@ from pathlib import Path
 import pandas as pd
 
 from common.candle_client import fetch_candles
+from common.execution_guard import ExecutionGuardStore, MarketBlockedError
 from common.signal_client import TRADE_CORE_URL, send_signal
 from common.strategy_status import StrategyStatusWriter
 
@@ -103,6 +104,16 @@ def run_cycle(
 
     logging.info("--- 사이클 시작: %s %s ---", market, unit)
 
+    if send:
+        guard = ExecutionGuardStore(position_path.parent)
+        with guard.market_lock(market):
+            try:
+                guard.assert_clear(market)
+            except MarketBlockedError as exc:
+                logging.warning("미확정 주문으로 전략 판단 차단: %s", exc)
+                return
+
+
     df = fetch_candles(market, unit, count)
     df["date"] = pd.to_datetime(df["date"])
     df = strategy.generate_signals(df)
@@ -156,11 +167,15 @@ def run_cycle(
                     reason=sell_reason,
                     strategy="scalping",
                     signal_time=str(last["date"]),
+                    execution_state_dir=position_path.parent,
                 )
-                if result is not None:
+                if result.confirmed_filled:
                     _clear_position(position_path)
                 else:
-                    logging.warning("SELL 전송 실패 — 포지션 유지")
+                    logging.warning(
+                        "SELL 완전체결 미확인 — 포지션 유지 | outcome=%s",
+                        result.outcome.value,
+                    )
             else:
                 logging.info("DryRun — SELL 전송 생략 (포지션 파일 유지)")
         else:
@@ -192,8 +207,9 @@ def run_cycle(
                 reason=buy_reason,
                 strategy="scalping",
                 signal_time=str(last["date"]),
+                execution_state_dir=position_path.parent,
             )
-            if result is not None:
+            if result.confirmed_filled:
                 _save_position(position_path, {
                     "entry_time":       now_utc.isoformat(),
                     "entry_price":      close,
@@ -209,7 +225,10 @@ def run_cycle(
                     max_hold or "무제한",
                 )
             else:
-                logging.warning("BUY 전송 실패 — 포지션 저장 생략")
+                logging.warning(
+                    "BUY 완전체결 미확인 — 포지션 저장 생략 | outcome=%s",
+                    result.outcome.value,
+                )
         else:
             logging.info("DryRun — BUY 전송 생략")
     else:

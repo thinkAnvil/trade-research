@@ -32,6 +32,7 @@ import pandas as pd
 
 from common.candle_client import fetch_candles
 from common.news_filter import apply as news_filter
+from common.execution_guard import ExecutionGuardStore, MarketBlockedError
 from common.signal_client import TRADE_CORE_URL, send_signal
 from common.strategy_status import StrategyStatusWriter
 from strategy.avg_rsi import (
@@ -84,6 +85,16 @@ def run_cycle(
 ) -> None:
     logging.info("--- 사이클 시작: %s ---", config.market)
 
+    if send:
+        guard = ExecutionGuardStore(state_path.parent)
+        with guard.market_lock(config.market):
+            try:
+                guard.assert_clear(config.market)
+            except MarketBlockedError as exc:
+                logging.warning("미확정 주문으로 전략 판단 차단: %s", exc)
+                return
+
+
     df_raw = fetch_candles(config.market, unit, count)
     df_raw["date"] = pd.to_datetime(df_raw["date"])
     df = add_indicators(df_raw, config)
@@ -95,6 +106,10 @@ def run_cycle(
     if filtered_action != decision.action:
         logging.info("뉴스 필터 적용: %s → %s | %s", decision.action, filtered_action, filter_reason)
         decision.action = filtered_action
+        next_state = state
+        decision.position_after = state.position
+        decision.entry_price = state.entry_price
+        decision.reason = f"{decision.reason} | news filter: {filter_reason}"
 
     logging.info(
         "액션=%s | 사유=%s | 포지션=%s→%s | 종가=%s | RSI=%.1f | ATR=%.2f%% | 거래량=%.2fx",
@@ -111,9 +126,10 @@ def run_cycle(
         logging.info("진입가=%s", f"{decision.entry_price:,.0f}")
 
     should_send = send and (decision.action in {"BUY", "SELL"} or send_hold)
+    signal_result = None
 
     if should_send:
-        send_signal(
+        signal_result = send_signal(
             decision.market,
             decision.action,
             trade_core_url,
@@ -121,11 +137,24 @@ def run_cycle(
             reason=decision.reason,
             strategy="live_strategy",
             signal_time=decision.date,
+            execution_state_dir=state_path.parent,
         )
     elif send and decision.action == "HOLD":
         logging.info("HOLD — 전송 생략 (--send-hold 없음)")
     else:
         logging.info("DryRun — trade-core 전송 생략")
+
+    if (
+        should_send
+        and decision.action in {"BUY", "SELL"}
+        and not signal_result.confirmed_filled
+    ):
+        logging.warning(
+            "완전체결 미확인 — 포지션 상태 저장 보류 "
+            "| action=%s | path=%s | outcome=%s",
+            decision.action, state_path, signal_result.outcome.value,
+        )
+        return
 
     save_state(state_path, next_state)
     logging.info("상태 저장 완료: %s", state_path)

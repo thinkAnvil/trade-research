@@ -30,6 +30,7 @@ from typing import Literal
 
 import pandas as pd
 
+from common.execution_guard import ExecutionGuardStore, MarketBlockedError
 from common.signal_client import TRADE_CORE_URL, send_signal
 
 Action = Literal["BUY", "SELL", "HOLD"]
@@ -284,15 +285,25 @@ def main() -> None:
     config = StrategyConfig(market=args.market, allow_trend_entry=args.allow_trend_entry)
     state_path = state_path_for(config.market, args.data_dir)
 
+    if args.send:
+        guard = ExecutionGuardStore(state_path.parent)
+        with guard.market_lock(config.market):
+            try:
+                guard.assert_clear(config.market)
+            except MarketBlockedError as exc:
+                print(f"[BLOCKED] 미확정 주문이 있어 전략 판단을 중단합니다: {exc}")
+                return
+
     df = add_indicators(load_data(config.market, args.data_dir), config)
     state = StrategyState() if args.reset_state else load_state(state_path)
     decision, next_state = decide(df, config, state)
 
     should_send = args.send and (decision.action in {"BUY", "SELL"} or args.send_hold)
     print_decision(decision, state_path, should_send)
+    signal_result = None
 
     if should_send:
-        send_signal(
+        signal_result = send_signal(
             decision.market,
             decision.action,
             args.trade_core_url,
@@ -300,11 +311,23 @@ def main() -> None:
             reason=decision.reason,
             strategy="avg_rsi",
             signal_time=decision.date,
+            execution_state_dir=state_path.parent,
         )
     elif args.send and decision.action == "HOLD":
         print("[i] HOLD는 기본적으로 전송하지 않습니다. 필요하면 --send-hold를 붙이세요.")
 
-    if not args.no_save_state:
+    order_receipt_unconfirmed = (
+        should_send
+        and decision.action in {"BUY", "SELL"}
+        and not signal_result.confirmed_filled
+    )
+    if order_receipt_unconfirmed:
+        print(
+            "[WARN] 완전체결 미확인 — 포지션 상태 저장을 보류합니다. "
+            f"| outcome={signal_result.outcome.value}"
+        )
+
+    if not args.no_save_state and not order_receipt_unconfirmed:
         save_state(state_path, next_state)
         print(f"[OK] 상태 저장 완료 -> {state_path}")
 

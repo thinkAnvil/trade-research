@@ -3,6 +3,8 @@ import hmac
 import os
 import sys
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from common.signal_client import (
@@ -20,6 +22,8 @@ from common.signal_client import (
     build_idempotency_key,
     send_signal,
 )
+from common.signal_receipt import ReceiptOutcome
+
 
 
 class SignalClientSigningTest(unittest.TestCase):
@@ -73,7 +77,17 @@ class SignalClientSigningTest(unittest.TestCase):
     @patch("common.signal_client._record_signal")
     @patch("common.signal_client.requests.post")
     def test_send_signal_includes_strategy_metadata_without_order_amount(self, post, record_signal):
-        post.return_value = _FakeResponse(200, {"executed": False, "reason": "HOLD - no order"})
+        post.return_value = _FakeResponse(200, {
+            "executed": False,
+            "submittedNow": False,
+            "reconciliationRequired": False,
+            "orderId": None,
+            "side": None,
+            "status": None,
+            "dryRun": None,
+            "code": "hold",
+            "reason": "HOLD - no order",
+        })
 
         send_signal(
             "KRW-BTC",
@@ -94,6 +108,9 @@ class SignalClientSigningTest(unittest.TestCase):
         self.assertNotIn(b"amount", sent_body.lower())
         self.assertNotIn(b"position", sent_body.lower())
         record_signal.assert_called_once()
+        self.assertFalse(record_signal.call_args.kwargs["executed"])
+        self.assertEqual(record_signal.call_args.kwargs["response_code"], "hold")
+        self.assertEqual(record_signal.call_args.kwargs["response_reason"], "HOLD - no order")
 
 
 class SignalLogDbConfigTest(unittest.TestCase):
@@ -136,6 +153,12 @@ class SignalLogSchemaTest(unittest.TestCase):
         statements = "\n".join(statement for statement, _ in cur.calls)
         self.assertIn("CREATE TABLE IF NOT EXISTS signal_logs", statements)
         self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS http_status INTEGER", statements)
+        self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS executed BOOLEAN", statements)
+        self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS response_code TEXT", statements)
+        self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS response_reason TEXT", statements)
+        self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS receipt_outcome TEXT", statements)
+        self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS request_body_sha256 TEXT", statements)
+        self.assertIn("ALTER TABLE signal_logs ADD COLUMN IF NOT EXISTS core_response_json JSONB", statements)
         self.assertIn("CREATE INDEX IF NOT EXISTS idx_signal_logs_created_at", statements)
         self.assertIn("CREATE INDEX IF NOT EXISTS idx_signal_logs_market_created_at", statements)
 
@@ -153,13 +176,39 @@ class SignalLogSchemaTest(unittest.TestCase):
                 conviction=0.8,
                 reason="entry",
                 strategy="scalping",
+                executed=True,
+                response_code="order_executed",
+                response_reason="order executed",
             )
 
         self.assertEqual(fake_psycopg2.connect_kwargs["password"], "secret-pw")
         calls = fake_psycopg2.connection.cursor_obj.calls
         self.assertIn("CREATE TABLE IF NOT EXISTS signal_logs", calls[0][0])
         self.assertIn("INSERT INTO signal_logs", calls[-1][0])
-        self.assertEqual(calls[-1][1], ("KRW-BTC", "BUY", 100.0, "bull", 0.8, "entry", "scalping", "order-1", 200))
+        self.assertEqual(
+            calls[-1][1],
+            (
+                "KRW-BTC",
+                "BUY",
+                100.0,
+                "bull",
+                0.8,
+                "entry",
+                "scalping",
+                "order-1",
+                200,
+                True,
+                "order_executed",
+                "order executed",
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ),
+        )
         self.assertTrue(fake_psycopg2.connection.closed)
 
 
@@ -171,6 +220,8 @@ class _FakeResponse:
         self.text = str(payload)
 
     def json(self):
+        if isinstance(self._payload, dict) and "schemaVersion" not in self._payload:
+            return {"schemaVersion": 1, **self._payload}
         return self._payload
 
 
@@ -224,69 +275,165 @@ class _FakePsycopg2:
 
 class SignalClientSendTest(unittest.TestCase):
 
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.state_dir = Path(self.temp_dir.name)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
     @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
     @patch("common.signal_client._record_signal")
     @patch("common.signal_client.requests.post")
-    def test_send_signal_returns_response_when_order_executed(self, post, record_signal):
+    def test_filled_order_returns_typed_receipt(self, post, record_signal):
         payload = {
             "executed": True,
+            "submittedNow": True,
+            "reconciliationRequired": False,
             "orderId": "order-1",
             "side": "BUY",
-            "status": "SUBMITTED",
+            "status": "FILLED",
             "dryRun": True,
+            "code": "order_executed",
             "reason": "order executed",
         }
         post.return_value = _FakeResponse(200, payload)
 
-        result = send_signal(
+        receipt = send_signal(
             "KRW-BTC",
             "BUY",
             "http://trade-core/api/signals",
             idempotency_key="fixed-key",
+            execution_state_dir=self.state_dir,
         )
 
         sent_body = post.call_args.kwargs["data"]
         self.assertIn(b'"idempotencyKey":"fixed-key"', sent_body)
-        self.assertEqual(result, payload)
+        self.assertEqual(receipt.outcome, ReceiptOutcome.CONFIRMED_FILLED)
+        self.assertTrue(receipt.confirmed_filled)
+        self.assertEqual(receipt.core_response.order_id, "order-1")
+        self.assertEqual(len(receipt.request_body_sha256), 64)
         record_signal.assert_called_once()
         self.assertEqual(record_signal.call_args.args[3], "order-1")
+        self.assertTrue(record_signal.call_args.kwargs["executed"])
+        self.assertEqual(
+            record_signal.call_args.kwargs["receipt_outcome"],
+            ReceiptOutcome.CONFIRMED_FILLED.value,
+        )
 
     @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
     @patch("common.signal_client._record_signal")
     @patch("common.signal_client.requests.post")
-    def test_send_signal_returns_none_when_risk_rejects_order(self, post, record_signal):
-        payload = {"executed": False, "reason": "rejected by risk policy"}
-        post.return_value = _FakeResponse(200, payload)
+    def test_risk_reject_returns_confirmed_no_order_receipt(self, post, record_signal):
+        post.return_value = _FakeResponse(200, {
+            "executed": False,
+            "submittedNow": False,
+            "reconciliationRequired": False,
+            "orderId": None,
+            "side": None,
+            "status": None,
+            "dryRun": None,
+            "code": "risk_rejected",
+            "reason": "rejected by risk policy",
+        })
 
-        result = send_signal("KRW-BTC", "BUY", "http://trade-core/api/signals")
+        receipt = send_signal(
+            "KRW-BTC",
+            "BUY",
+            "http://trade-core/api/signals",
+            execution_state_dir=self.state_dir,
+        )
 
-        self.assertIsNone(result)
+        self.assertEqual(receipt.outcome, ReceiptOutcome.CONFIRMED_NO_ORDER)
         record_signal.assert_called_once()
         self.assertIsNone(record_signal.call_args.args[3])
+        self.assertFalse(record_signal.call_args.kwargs["executed"])
 
     @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
     @patch("common.signal_client._record_signal")
     @patch("common.signal_client.requests.post")
-    def test_send_signal_returns_none_when_hold_creates_no_order(self, post, record_signal):
-        payload = {"executed": False, "reason": "HOLD - no order"}
-        post.return_value = _FakeResponse(200, payload)
+    def test_hold_returns_confirmed_no_order_receipt(self, post, record_signal):
+        post.return_value = _FakeResponse(200, {
+            "executed": False,
+            "submittedNow": False,
+            "reconciliationRequired": False,
+            "orderId": None,
+            "side": None,
+            "status": None,
+            "dryRun": None,
+            "code": "hold",
+            "reason": "HOLD - no order",
+        })
 
-        result = send_signal("KRW-BTC", "HOLD", "http://trade-core/api/signals")
+        receipt = send_signal("KRW-BTC", "HOLD", "http://trade-core/api/signals")
 
-        self.assertIsNone(result)
+        self.assertEqual(receipt.outcome, ReceiptOutcome.CONFIRMED_NO_ORDER)
+        record_signal.assert_called_once()
+        self.assertFalse(record_signal.call_args.kwargs["executed"])
+
+    @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
+    @patch("common.signal_client._record_signal")
+    @patch("common.signal_client.requests.post")
+    def test_known_pre_order_502_returns_confirmed_no_order(self, post, record_signal):
+        post.return_value = _FakeResponse(502, {
+            "executed": False,
+            "submittedNow": False,
+            "reconciliationRequired": False,
+            "orderId": None,
+            "side": None,
+            "status": None,
+            "dryRun": None,
+            "code": "market_data_fetch_failed",
+            "reason": "market data fetch failed",
+        })
+
+        receipt = send_signal(
+            "KRW-BTC",
+            "BUY",
+            "http://trade-core/api/signals",
+            execution_state_dir=self.state_dir,
+        )
+
+        self.assertEqual(receipt.outcome, ReceiptOutcome.CONFIRMED_NO_ORDER)
+        self.assertEqual(receipt.http_status, 502)
         record_signal.assert_called_once()
 
     @patch.dict(os.environ, {SIGNAL_SECRET_ENV: "secret"})
     @patch("common.signal_client._record_signal")
     @patch("common.signal_client.requests.post")
-    def test_send_signal_returns_none_when_http_status_fails(self, post, record_signal):
-        payload = {"executed": False, "reason": "market data fetch failed"}
-        post.return_value = _FakeResponse(502, payload)
+    def test_pending_latches_market_and_second_order_is_blocked(self, post, record_signal):
+        post.return_value = _FakeResponse(200, {
+            "executed": True,
+            "submittedNow": True,
+            "reconciliationRequired": False,
+            "orderId": "pending-order",
+            "side": "BUY",
+            "status": "PENDING",
+            "dryRun": False,
+            "code": "order_executed",
+            "reason": "order executed",
+        })
 
-        result = send_signal("KRW-BTC", "BUY", "http://trade-core/api/signals")
+        first = send_signal(
+            "KRW-BTC",
+            "BUY",
+            "http://trade-core/api/signals",
+            idempotency_key="pending-first",
+            execution_state_dir=self.state_dir,
+        )
+        second = send_signal(
+            "KRW-BTC",
+            "SELL",
+            "http://trade-core/api/signals",
+            idempotency_key="blocked-second",
+            execution_state_dir=self.state_dir,
+        )
 
-        self.assertIsNone(result)
-        record_signal.assert_called_once()
+        self.assertEqual(first.outcome, ReceiptOutcome.UNRESOLVED)
+        self.assertEqual(second.outcome, ReceiptOutcome.BLOCKED)
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(record_signal.call_count, 2)
+
 
 
 if __name__ == "__main__":
