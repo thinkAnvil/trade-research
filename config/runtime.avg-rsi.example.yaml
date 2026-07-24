@@ -1,0 +1,15 @@
+# Safe one-shot preview for the official AVG-RSI plug-in.  This never sends.
+schemaVersion: 1
+profile: preview-avg-rsi
+market: KRW-BTC
+executionMode: DRY_RUN
+launchIntent: evaluate-only
+activeStrategy: avg_rsi
+timeframe: days
+candleCount: 400
+intervalSeconds: 0
+evaluationPosition: FLAT
+catalogRoot: ../strategy_plugins
+strategyConfig: ../strategy_plugins/avg_rsi/config.yaml
+runtimeStateRoot: ../data/runtime
+statusDir: ../data

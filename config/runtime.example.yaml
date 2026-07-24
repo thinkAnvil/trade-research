@@ -1,0 +1,16 @@
+# Reduced G3 evaluate-only example. Numeric values below express a one-shot
+# fixture evaluation, not production defaults or measured trading parameters.
+schemaVersion: 1
+profile: preview-local
+market: KRW-BTC
+executionMode: DRY_RUN
+launchIntent: evaluate-only
+activeStrategy: fixture_threshold
+timeframe: minutes/10
+candleCount: 1
+intervalSeconds: 0
+evaluationPosition: UNKNOWN
+catalogRoot: ../strategy_plugins
+strategyConfig: ../strategy_plugins/fixture_threshold/config.yaml
+runtimeStateRoot: ../data/runtime
+statusDir: ../data

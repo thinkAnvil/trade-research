@@ -1,0 +1,115 @@
+{
+  "fixture_version": 1,
+  "generators": {
+    "buy": {
+      "kind": "sine_drift",
+      "start_opened_at": "2026-01-01T00:00:00+00:00",
+      "count": 500,
+      "base": 100.0,
+      "drift": -0.02,
+      "amplitude": 5.0,
+      "frequency": 0.05,
+      "phase": 2.0,
+      "wick": 1.0,
+      "volume": 100.0,
+      "volume_mode": "last_low"
+    },
+    "sell": {
+      "kind": "sine_drift",
+      "start_opened_at": "2026-01-01T00:00:00+00:00",
+      "count": 500,
+      "base": 100.0,
+      "drift": -0.02,
+      "amplitude": 0.5,
+      "frequency": 0.03,
+      "phase": 1.0,
+      "wick": 1.0,
+      "volume": 100.0,
+      "volume_mode": "last_high"
+    }
+  },
+  "expected_observations": {
+    "buy": {
+      "close": 94.86890781250858,
+      "regime": "down_low",
+      "raw_signal": "BUY",
+      "rsi": 0.0,
+      "atr": 2.0,
+      "volume_ratio": 0.22727272727272727,
+      "ma_fast": 94.99411026558809,
+      "ma_slow": 94.88008524425842,
+      "bb_width": 0.003419746572085387
+    },
+    "sell": {
+      "close": 89.89047585262347,
+      "regime": "flat_high",
+      "raw_signal": "SELL",
+      "rsi": 0.0,
+      "atr": 2.0,
+      "volume_ratio": 2.3076923076923075,
+      "ma_fast": 89.95975775106967,
+      "ma_slow": 90.22130961294985,
+      "bb_width": 0.00421792702838048
+    }
+  },
+  "cases": [
+    {
+      "name": "down_low_rsi_buy",
+      "generator": "buy",
+      "execution_position": "FLAT",
+      "trade_plan": null,
+      "expected_action": "BUY",
+      "expected_reason_code": "SCALPING_STRATEGY_BUY",
+      "expected_reason": "state=down_low conviction=0.50",
+      "expect_trade_plan": true
+    },
+    {
+      "name": "flat_high_strategy_sell",
+      "generator": "sell",
+      "execution_position": "OPEN",
+      "trade_plan": {
+        "reference_close": 90.0,
+        "atr_at_signal": 2.0,
+        "age_minutes": 1,
+        "max_hold_minutes": 20,
+        "regime": "flat_high"
+      },
+      "expected_action": "SELL",
+      "expected_reason_code": "SCALPING_STRATEGY_SELL",
+      "expected_reason": "전략신호 | state=flat_high",
+      "expect_trade_plan": false
+    },
+    {
+      "name": "atr_stop_precedes_other_exit",
+      "generator": "buy",
+      "execution_position": "OPEN",
+      "trade_plan": {
+        "reference_close": 110.0,
+        "atr_at_signal": 2.0,
+        "age_minutes": 1,
+        "max_hold_minutes": 15,
+        "regime": "down_low"
+      },
+      "expected_action": "SELL",
+      "expected_reason_code": "SCALPING_ATR_STOP",
+      "expected_reason": "ATR손절 | 손절가=102 | 현재가=95",
+      "expect_trade_plan": false
+    },
+    {
+      "name": "timeout_exit",
+      "generator": "buy",
+      "execution_position": "OPEN",
+      "trade_plan": {
+        "reference_close": 94.0,
+        "atr_at_signal": 0.1,
+        "age_minutes": 20,
+        "max_hold_minutes": 15,
+        "regime": "down_low"
+      },
+      "expected_action": "SELL",
+      "expected_reason_code": "SCALPING_TIMEOUT",
+      "expected_reason": "시간초과 | 보유=20분 | 한도=15분",
+      "expect_trade_plan": false
+    }
+  ]
+}

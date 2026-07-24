@@ -1,0 +1,19 @@
+manifest_version: 1
+api_version: 1
+strategy_id: fixture_threshold
+strategy_version: 0.0.0-test
+entrypoint: strategy_plugins.fixture_threshold.plugin:FixtureThresholdStrategy
+state_schema_version: 1
+supported_actions: [BUY, HOLD]
+required_columns: [closed_at, close]
+live_allowed: false
+test_only: true
+config_schema:
+  $schema: https://json-schema.org/draft/2020-12/schema
+  type: object
+  additionalProperties: false
+  required: [buy_above]
+  properties:
+    buy_above:
+      type: number
+      exclusiveMinimum: 0

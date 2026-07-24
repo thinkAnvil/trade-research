@@ -8,10 +8,23 @@ Upbit 과거 캔들(시세) 데이터 받아오기.
 """
 
 import time
+from collections.abc import Callable, Mapping
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 import requests
+
+from common.closed_candle_source import (
+    CandleQualityError,
+    CandleQualityErrorCode,
+    ClosedCandleSnapshot,
+    UpbitCandleResponse,
+    latest_completed_boundary,
+    normalize_upbit_closed_candles,
+    timeframe_duration,
+)
+
 
 BASE_URL = "https://api.upbit.com/v1/candles"
 
@@ -73,6 +86,118 @@ def fetch_candles(market: str, unit: str, count: int,
     })
     df = df.sort_values("date").reset_index(drop=True)
     return df
+
+
+def fetch_closed_candle_snapshot(
+    market: str,
+    timeframe: str,
+    count: int,
+    *,
+    request_get: Callable[..., object] = requests.get,
+    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    sleeper: Callable[[float], None] = time.sleep,
+) -> ClosedCandleSnapshot:
+    """Fetch and fail-closed validate one live Upbit candle snapshot.
+
+    Unlike :func:`fetch_candles`, this path never sorts or repairs source rows.
+    It preserves Upbit's page order, binds the raw payload to its request scope,
+    and returns only immutable, UTC, fully completed candles.
+    """
+    timeframe_duration(timeframe)
+    if type(count) is not int or count <= 0:
+        raise ValueError("count must be a positive integer")
+
+    # Bind every page to one point in time. Reading the clock after pagination
+    # could otherwise reclassify the first page's still-forming candle as
+    # completed when a timeframe boundary is crossed between requests.
+    snapshot_cutoff = clock()
+    latest_completed_boundary(snapshot_cutoff, timeframe)  # validate UTC first
+
+    rows: list[Mapping[str, object]] = []
+    # Upbit documents `to` as an exclusive ISO-8601 cursor with whole-second
+    # examples. Truncating sub-seconds is conservative and keeps the initial
+    # server-side query cutoff at or before the locally captured instant.
+    to_param = snapshot_cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    while len(rows) < count:
+        need = min(200, count - len(rows))
+        params: dict[str, object] = {"market": market, "count": need}
+        params["to"] = to_param
+
+        response = request_get(
+            f"{BASE_URL}/{timeframe}",
+            params=params,
+            timeout=10,
+        )
+        response.raise_for_status()
+        batch = response.json()
+        if not isinstance(batch, list):
+            raise CandleQualityError(
+                CandleQualityErrorCode.INVALID_RESPONSE,
+                "Upbit candle response must be a JSON array",
+            )
+        if not batch:
+            break
+
+        for row in batch:
+            if not isinstance(row, Mapping):
+                raise CandleQualityError(
+                    CandleQualityErrorCode.INVALID_RESPONSE,
+                    "Upbit candle response contains a non-object row",
+                )
+            rows.append(row)
+
+        cursor = batch[-1].get("candle_date_time_utc")
+        if not isinstance(cursor, str) or not cursor.strip():
+            raise CandleQualityError(
+                CandleQualityErrorCode.MISSING_FIELD,
+                "Upbit pagination row has no UTC candle timestamp",
+            )
+        to_param = cursor
+        if len(rows) < count:
+            sleeper(0.2)
+
+    return normalize_upbit_closed_candles(
+        UpbitCandleResponse(
+            market=market,
+            timeframe=timeframe,
+            rows=tuple(rows),
+            fetched_at=snapshot_cutoff,
+        ),
+        expected_market=market,
+        expected_timeframe=timeframe,
+    )
+
+
+def closed_candle_snapshot_to_frame(
+    snapshot: ClosedCandleSnapshot,
+) -> pd.DataFrame:
+    """Convert a validated snapshot without losing its UTC close identity."""
+    return pd.DataFrame.from_records(
+        (
+            {
+                "date": candle.closed_at,
+                "opened_at": candle.opened_at,
+                "closed_at": candle.closed_at,
+                "open": candle.open,
+                "high": candle.high,
+                "low": candle.low,
+                "close": candle.close,
+                "volume": candle.volume,
+            }
+            for candle in snapshot.candles
+        ),
+        columns=(
+            "date",
+            "opened_at",
+            "closed_at",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+        ),
+    )
 
 
 def fetch_and_save(

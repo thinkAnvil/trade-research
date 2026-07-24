@@ -1,0 +1,11 @@
+fast_ma: 20
+slow_ma: 60
+rsi_period: 14
+atr_period: 14
+volume_period: 20
+stop_loss_pct: 0.08
+take_profit_pct: 0.18
+max_atr_pct: 0.09
+min_volume_ratio: 0.70
+allow_trend_entry: false
+

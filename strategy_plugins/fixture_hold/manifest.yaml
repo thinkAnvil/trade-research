@@ -1,0 +1,15 @@
+manifest_version: 1
+api_version: 1
+strategy_id: fixture_hold
+strategy_version: 0.0.0-test
+entrypoint: strategy_plugins.fixture_hold.plugin:FixtureHoldStrategy
+state_schema_version: 1
+supported_actions: [HOLD]
+required_columns: [closed_at]
+live_allowed: false
+test_only: true
+config_schema:
+  $schema: https://json-schema.org/draft/2020-12/schema
+  type: object
+  additionalProperties: false
+  properties: {}

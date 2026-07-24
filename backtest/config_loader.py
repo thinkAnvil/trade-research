@@ -16,6 +16,7 @@ backtest/config.yaml 을 읽어 설정값을 파이썬 객체로 제공한다.
 from __future__ import annotations
 # 타입 힌트에서 클래스 자기 자신을 참조할 때 필요
 
+from copy import deepcopy
 from dataclasses import dataclass
 # 데이터만 담는 클래스를 간편하게 만드는 데코레이터
 
@@ -177,6 +178,7 @@ class Config:
         # safe_load는 파이썬 코드 실행을 허용하지 않아 load()보다 안전
         with open(path, encoding="utf-8") as f:
             raw = yaml.safe_load(f)
+        self._identity_source_values = deepcopy(raw)
 
         # 각 섹션을 해당 데이터 클래스로 변환
         # **raw["market"] = dict를 키워드 인수로 풀어서 전달
@@ -200,6 +202,11 @@ class Config:
         # strategies 섹션: {전략명: {파라미터 dict}}
         # 데이터 클래스 변환 없이 dict 그대로 보관 (전략마다 파라미터가 다름)
         self._strategies: dict[str, dict] = raw["strategies"]
+
+    def identity_source_values(self) -> dict:
+        """Return the exact parsed YAML values used by this Config load."""
+
+        return deepcopy(self._identity_source_values)
 
     def state(self, name: str) -> StateConfig:
         """상태 이름으로 StateConfig를 꺼낸다. 없으면 에러."""

@@ -1,0 +1,71 @@
+trend:
+  price_lookback: 3
+  price_up_pct: 0.15
+  price_down_pct: 0.15
+  volume_ma_period: 20
+  volume_high_ratio: 2.0
+  volume_low_ratio: 0.5
+  min_state_hold: 2
+  trend_filter_ma: 60
+  bear_filter_ma: 480
+
+states:
+  - name: up_high
+    active: true
+    strategy: trend_follow
+    max_hold_minutes: 240
+  - name: up_mid
+    active: true
+    strategy: trend_follow
+    max_hold_minutes: 120
+  - name: up_low
+    active: false
+    strategy: hold
+  - name: down_high
+    active: false
+    strategy: hold
+  - name: down_mid
+    active: false
+    strategy: hold
+  - name: down_low
+    active: true
+    strategy: rsi_reversal
+    rsi_oversold: 20
+    rsi_overbought: 80
+    max_hold_minutes: 15
+  - name: flat_high
+    active: true
+    strategy: bb_breakout
+    max_hold_minutes: 20
+  - name: flat_mid
+    active: false
+    strategy: hold
+  - name: flat_low
+    active: false
+    strategy: hold
+
+strategies:
+  rsi_reversal:
+    period: 7
+    oversold: 25
+    overbought: 75
+  bb_breakout:
+    period: 10
+    std_dev: 1.8
+    squeeze_window: 3
+  trend_follow:
+    fast_ma: 5
+    slow_ma: 20
+
+atr_stop:
+  period: 14
+  multiplier: 4.0
+
+conviction:
+  volume_min: 0.5
+  volume_max: 1.5
+  total_min: 0.3
+  total_max: 1.5
+  trend_follow_bb_period: 20
+  trend_follow_bb_min: 0.7
+  trend_follow_bb_max: 1.3

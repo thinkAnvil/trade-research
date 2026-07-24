@@ -1,0 +1,56 @@
+{
+  "contract": "trade-signal-v2",
+  "schemaVersion": 2,
+  "identityVersion": 2,
+  "canonicalization": {
+    "encoding": "UTF-8",
+    "sortKeys": true,
+    "separators": [",", ":"],
+    "allowUnknownFields": false,
+    "allowNullFields": false,
+    "timestampFormat": "YYYY-MM-DDTHH:mm:ssZ"
+  },
+  "vector": {
+    "profile": "btc",
+    "executionMode": "DRY_RUN",
+    "market": "KRW-BTC",
+    "action": "BUY",
+    "strategyId": "fixture_cross",
+    "strategyVersion": "1.2.3",
+    "configDigest": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "timeframe": "minutes/5",
+    "closedCandleAt": "2026-07-23T00:05:00Z",
+    "decisionAt": "2026-07-23T00:05:01Z",
+    "expiresAt": "2026-07-23T00:06:01Z",
+    "reasonCode": "fixture_buy",
+    "decisionBasis": "{\"closedCandleAt\":\"2026-07-23T00:05:00Z\",\"configDigest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"identityVersion\":2,\"market\":\"KRW-BTC\",\"strategyId\":\"fixture_cross\",\"strategyVersion\":\"1.2.3\",\"timeframe\":\"minutes/5\"}",
+    "decisionId": "dec-v2-6b402ec3ac1381a684fd943dbd65e9fa2c705eb6026999bfc48a5d0dcd275b8b",
+    "deliveryBasis": "{\"decisionId\":\"dec-v2-6b402ec3ac1381a684fd943dbd65e9fa2c705eb6026999bfc48a5d0dcd275b8b\",\"executionMode\":\"DRY_RUN\",\"identityVersion\":2,\"profile\":\"btc\"}",
+    "deliveryId": "del-v2-d63876a077c332474d631e04bcaa14894c5566d34af9e83b69ceca1477b2bebc",
+    "clientIdentifier": "tc-a061090bbd897335ebcede21fdda328cf9b00229",
+    "body": "{\"action\":\"BUY\",\"closedCandleAt\":\"2026-07-23T00:05:00Z\",\"configDigest\":\"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\",\"decisionAt\":\"2026-07-23T00:05:01Z\",\"decisionId\":\"dec-v2-6b402ec3ac1381a684fd943dbd65e9fa2c705eb6026999bfc48a5d0dcd275b8b\",\"deliveryId\":\"del-v2-d63876a077c332474d631e04bcaa14894c5566d34af9e83b69ceca1477b2bebc\",\"executionMode\":\"DRY_RUN\",\"expiresAt\":\"2026-07-23T00:06:01Z\",\"identityVersion\":2,\"market\":\"KRW-BTC\",\"profile\":\"btc\",\"reasonCode\":\"fixture_buy\",\"schemaVersion\":2,\"strategyId\":\"fixture_cross\",\"strategyVersion\":\"1.2.3\",\"timeframe\":\"minutes/5\"}",
+    "requestBodySha256": "a258fea5a47e60ff5f7a0425f30c90f816a6836b4c7d2e6ff73fe11c940e08ff",
+    "hmac": {
+      "secret": "g2-contract-test-secret",
+      "timestamp": "1784765102",
+      "signature": "66b2bd310ab5bcd3719cc363eabc0f1836fa2a39f2954ff87cc4c750ad2a99e8"
+    },
+    "modeVariants": {
+      "liveDeliveryId": "del-v2-ac371d0c7eaea5330fbeec129330abe3954be3f882bcf4bbe2b197ebdb282012",
+      "shadowDryRunDeliveryId": "del-v2-7d224a7adb08e71ecf5c80277297c1455fe7c1238a770fd29b0c4cb83eef23d4"
+    }
+  },
+  "stableCodes": {
+    "schemaUpgradeRequired": "signal_schema_upgrade_required",
+    "contractInvalid": "signal_contract_invalid",
+    "bodyNotCanonical": "signal_body_not_canonical",
+    "scopeMismatch": "signal_scope_mismatch",
+    "decisionIdMismatch": "signal_decision_id_mismatch",
+    "deliveryIdMismatch": "signal_delivery_id_mismatch",
+    "timeInvalid": "signal_time_invalid",
+    "expired": "signal_expired",
+    "payloadConflict": "idempotency_payload_conflict",
+    "inProgress": "idempotency_in_progress",
+    "storeUnavailable": "idempotency_store_unavailable"
+  }
+}

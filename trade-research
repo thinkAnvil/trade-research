@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+VENV_PYTHON="${SCRIPT_DIR}/.venv/bin/python"
+if [[ ! -x "${VENV_PYTHON}" ]]; then
+    echo "trade-research: project virtualenv is missing; run dependency setup first" >&2
+    exit 2
+fi
+
+exec "${VENV_PYTHON}" -m trade_research "$@"

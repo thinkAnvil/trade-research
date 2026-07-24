@@ -3,4 +3,5 @@ pandas>=2.2
 matplotlib>=3.8
 numpy>=1.26
 pyyaml>=6.0
+jsonschema>=4.23
 psycopg2-binary>=2.9

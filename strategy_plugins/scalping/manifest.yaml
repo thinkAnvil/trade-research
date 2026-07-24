@@ -1,0 +1,122 @@
+manifest_version: 1
+api_version: 1
+strategy_id: scalping
+strategy_version: 1.0.0
+entrypoint: strategy_plugins.scalping.plugin:ScalpingStrategy
+state_schema_version: 1
+supported_actions: [BUY, SELL, HOLD]
+required_columns: [opened_at, closed_at, open, high, low, close, volume]
+live_allowed: false
+test_only: false
+config_schema:
+  $schema: https://json-schema.org/draft/2020-12/schema
+  type: object
+  additionalProperties: false
+  required: [trend, states, strategies, atr_stop, conviction]
+  properties:
+    trend:
+      type: object
+      additionalProperties: false
+      required:
+        - price_lookback
+        - price_up_pct
+        - price_down_pct
+        - volume_ma_period
+        - volume_high_ratio
+        - volume_low_ratio
+        - min_state_hold
+        - trend_filter_ma
+        - bear_filter_ma
+      properties:
+        price_lookback: {type: integer, minimum: 1}
+        price_up_pct: {type: number, minimum: 0}
+        price_down_pct: {type: number, minimum: 0}
+        volume_ma_period: {type: integer, minimum: 1}
+        volume_high_ratio: {type: number, minimum: 0}
+        volume_low_ratio: {type: number, minimum: 0}
+        min_state_hold: {type: integer, minimum: 1}
+        trend_filter_ma: {type: integer, minimum: 1}
+        bear_filter_ma: {type: integer, minimum: 1}
+    states:
+      type: array
+      minItems: 9
+      maxItems: 9
+      uniqueItems: true
+      items:
+        type: object
+        additionalProperties: false
+        required: [name, active, strategy]
+        properties:
+          name:
+            type: string
+            enum:
+              - up_high
+              - up_mid
+              - up_low
+              - down_high
+              - down_mid
+              - down_low
+              - flat_high
+              - flat_mid
+              - flat_low
+          active: {type: boolean}
+          strategy:
+            type: string
+            enum: [hold, rsi_reversal, bb_breakout, trend_follow]
+          max_hold_minutes: {type: integer, minimum: 1}
+          rsi_oversold: {type: number, minimum: 0, maximum: 100}
+          rsi_overbought: {type: number, minimum: 0, maximum: 100}
+    strategies:
+      type: object
+      additionalProperties: false
+      required: [rsi_reversal, bb_breakout, trend_follow]
+      properties:
+        rsi_reversal:
+          type: object
+          additionalProperties: false
+          required: [period, oversold, overbought]
+          properties:
+            period: {type: integer, minimum: 1}
+            oversold: {type: number, minimum: 0, maximum: 100}
+            overbought: {type: number, minimum: 0, maximum: 100}
+        bb_breakout:
+          type: object
+          additionalProperties: false
+          required: [period, std_dev, squeeze_window]
+          properties:
+            period: {type: integer, minimum: 1}
+            std_dev: {type: number, exclusiveMinimum: 0}
+            squeeze_window: {type: integer, minimum: 1}
+        trend_follow:
+          type: object
+          additionalProperties: false
+          required: [fast_ma, slow_ma]
+          properties:
+            fast_ma: {type: integer, minimum: 1}
+            slow_ma: {type: integer, minimum: 2}
+    atr_stop:
+      type: object
+      additionalProperties: false
+      required: [period, multiplier]
+      properties:
+        period: {type: integer, minimum: 1}
+        multiplier: {type: number, exclusiveMinimum: 0}
+    conviction:
+      type: object
+      additionalProperties: false
+      required:
+        - volume_min
+        - volume_max
+        - total_min
+        - total_max
+        - trend_follow_bb_period
+        - trend_follow_bb_min
+        - trend_follow_bb_max
+      properties:
+        volume_min: {type: number, minimum: 0}
+        volume_max: {type: number, minimum: 0}
+        total_min: {type: number, minimum: 0}
+        total_max: {type: number, minimum: 0}
+        trend_follow_bb_period: {type: integer, minimum: 1}
+        trend_follow_bb_min: {type: number, minimum: 0}
+        trend_follow_bb_max: {type: number, minimum: 0}

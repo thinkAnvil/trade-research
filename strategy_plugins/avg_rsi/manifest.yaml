@@ -1,0 +1,59 @@
+manifest_version: 1
+api_version: 1
+strategy_id: avg_rsi
+strategy_version: 1.0.0
+entrypoint: strategy_plugins.avg_rsi.plugin:AvgRsiStrategy
+state_schema_version: 1
+supported_actions: [BUY, SELL, HOLD]
+required_columns: [opened_at, closed_at, open, high, low, close, volume]
+live_allowed: false
+test_only: false
+config_schema:
+  $schema: https://json-schema.org/draft/2020-12/schema
+  type: object
+  additionalProperties: false
+  required:
+    - fast_ma
+    - slow_ma
+    - rsi_period
+    - atr_period
+    - volume_period
+    - stop_loss_pct
+    - take_profit_pct
+    - max_atr_pct
+    - min_volume_ratio
+    - allow_trend_entry
+  properties:
+    fast_ma:
+      type: integer
+      minimum: 1
+    slow_ma:
+      type: integer
+      minimum: 2
+    rsi_period:
+      type: integer
+      minimum: 1
+    atr_period:
+      type: integer
+      minimum: 1
+    volume_period:
+      type: integer
+      minimum: 1
+    stop_loss_pct:
+      type: number
+      minimum: 0
+      exclusiveMaximum: 1
+    take_profit_pct:
+      type: number
+      minimum: 0
+      exclusiveMaximum: 1
+    max_atr_pct:
+      type: number
+      minimum: 0
+      exclusiveMaximum: 1
+    min_volume_ratio:
+      type: number
+      minimum: 0
+    allow_trend_entry:
+      type: boolean
+

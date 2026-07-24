@@ -1,11 +1,12 @@
-"""
-전략 코어(파이썬) → 매매 코어(자바 trade-core) 매매 신호 전송 + DB 기록.
+"""Trade Research -> Trade Core schemaVersion 2 signal delivery and audit logging.
 
-준비:  trade-core가 떠 있어야 함 (./start.sh)
-실행:  .venv/bin/python -m common.signal_client
-       .venv/bin/python -m common.signal_client KRW-BTC SELL
-결과:  자바가 드라이런 주문을 만들고 응답(JSON)을 출력
+Production strategy code must use ``DurableCoreDryRunSignalPort``.  The former
+public ``send_signal`` symbol was removed in G4 so a strategy module cannot
+bypass the common runner.  Historical façade vectors now live in a test-only
+adapter outside the production packages.
 """
+
+from __future__ import annotations
 
 import hashlib
 import hmac
@@ -14,26 +15,14 @@ import logging
 import os
 import sys
 import time
-from pathlib import Path
-from typing import Any
 
-import requests
+from common.signal_receipt import SignalReceipt
 
-from common.execution_guard import ExecutionGuardStore, MarketBlockedError
-from common.signal_receipt import (
-    ReceiptOutcome,
-    SIGNAL_RECEIPT_SCHEMA_VERSION,
-    SignalReceipt,
-    SignalResponseContractError,
-    classify_core_signal_response,
-    parse_core_signal_response,
-    utc_now,
-)
-
-log = logging.getLogger(__name__)
 
 TRADE_CORE_URL = "http://localhost:8080/api/signals"
 SIGNAL_SECRET_ENV = "TRADECORE_SIGNAL_SECRET"
+EXECUTION_PROFILE_ENV = "TRADECORE_PROFILE_ID"
+EXECUTION_MODE_ENV = "TRADECORE_EXECUTION_MODE"
 TIMESTAMP_HEADER = "X-TradeCore-Timestamp"
 SIGNATURE_HEADER = "X-TradeCore-Signature"
 DB_PASSWORD_ENV = "DB_PASSWORD"
@@ -102,42 +91,23 @@ SIGNAL_LOG_SCHEMA_STATEMENTS = (
 
 
 def _canonical_body(payload: dict) -> bytes:
+    """Pure canonical JSON helper retained for authentication unit tests."""
+
     return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
 
 
-def build_idempotency_key(
-    market: str,
-    action: str,
-    *,
-    strategy: str | None = None,
-    signal_time: str | int | float | None = None,
-    state: str | None = None,
-    reason: str | None = None,
-    price: float | None = None,
-    conviction: float | None = None,
-) -> str:
-    """같은 전략 신호 재시도를 같은 주문으로 묶기 위한 안정적인 key를 만든다."""
-    source: dict[str, Any] = {
-        "market": market,
-        "action": action.upper(),
-        "strategy": strategy or "manual",
-        "signalTime": str(signal_time if signal_time is not None else int(time.time())),
-        "state": state,
-        "reason": reason,
-        "price": round(float(price), 8) if price is not None else None,
-        "conviction": round(float(conviction), 6) if conviction is not None else None,
-    }
-    raw = json.dumps(source, separators=(",", ":"), sort_keys=True).encode("utf-8")
-    return "tr-" + hashlib.sha256(raw).hexdigest()[:40]
-
-
 def _signature_headers(body: bytes, secret: str, timestamp: int | None = None) -> dict[str, str]:
-    if not secret or not secret.strip():
-        raise ValueError(f"{SIGNAL_SECRET_ENV} is required to sign trade-core signals")
+    """Pure HMAC helper; the real sender signs each claimed exact outbox body."""
 
+    if not isinstance(secret, str) or not secret.strip():
+        raise ValueError(f"{SIGNAL_SECRET_ENV} is required to sign trade-core signals")
+    if secret != secret.strip():
+        raise ValueError(
+            f"{SIGNAL_SECRET_ENV} must not contain leading or trailing whitespace"
+        )
     ts = str(timestamp if timestamp is not None else int(time.time()))
     message = ts.encode("utf-8") + b"." + body
-    signature = hmac.new(secret.strip().encode("utf-8"), message, hashlib.sha256).hexdigest()
+    signature = hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
     return {
         "Content-Type": "application/json",
         TIMESTAMP_HEADER: ts,
@@ -195,6 +165,7 @@ def _record_signal(
 ) -> None:
     try:
         import psycopg2
+
         args, kwargs = _signal_log_db_connect_args()
         conn = psycopg2.connect(*args, **kwargs)
         try:
@@ -239,8 +210,8 @@ def _record_signal(
                     )
         finally:
             conn.close()
-    except Exception as e:
-        logging.warning("[SIGNAL-DB] 기록 실패 (무시): %s", e)
+    except Exception as exc:
+        logging.warning("[SIGNAL-DB] 기록 실패 (무시): %s", exc)
 
 
 def _record_receipt(
@@ -280,240 +251,10 @@ def _record_receipt(
     )
 
 
-def _parse_signal_response(resp: Any, *, expected_action: str):
-    """응답 JSON을 Core v1 typed response로 검증한다."""
-    try:
-        payload = resp.json()
-    except ValueError as exc:
-        raise SignalResponseContractError(
-            "invalid_response_json",
-            "response body is not valid JSON",
-        ) from exc
-    return parse_core_signal_response(payload, expected_action=expected_action)
-
-
-def _decision_id_for_request(market: str, action: str, request_id: str) -> str:
-    source = f"{market}|{action}|{request_id}".encode("utf-8")
-    return "decision-" + hashlib.sha256(source).hexdigest()[:40]
-
-
-def _request_receipt(
-    *,
-    market: str,
-    action: str,
-    url: str,
-    body: bytes,
-    headers: dict[str, str],
-    decision_id: str,
-    request_id: str,
-    request_body_sha256: str,
-) -> SignalReceipt:
-    try:
-        resp = requests.post(url, data=body, headers=headers, timeout=10)
-    except requests.exceptions.RequestException as exc:
-        log.error("[X] trade-core 요청 실패 | error_type=%s", type(exc).__name__)
-        return SignalReceipt(
-            receipt_schema_version=SIGNAL_RECEIPT_SCHEMA_VERSION,
-            outcome=ReceiptOutcome.UNRESOLVED,
-            market=market,
-            action=action,
-            decision_id=decision_id,
-            request_id=request_id,
-            request_body_sha256=request_body_sha256,
-            received_at=utc_now(),
-            http_status=None,
-            error_code="transport_error",
-            error_reason="trade-core request failed",
-        )
-
-    http_status = resp.status_code
-    log.info("[←] HTTP %s", http_status)
-    try:
-        core_response = _parse_signal_response(resp, expected_action=action)
-    except SignalResponseContractError as exc:
-        log.warning("[X] 응답 계약 오류 — code=%s | reason=%s", exc.code, exc.reason)
-        return SignalReceipt(
-            receipt_schema_version=SIGNAL_RECEIPT_SCHEMA_VERSION,
-            outcome=ReceiptOutcome.UNRESOLVED,
-            market=market,
-            action=action,
-            decision_id=decision_id,
-            request_id=request_id,
-            request_body_sha256=request_body_sha256,
-            received_at=utc_now(),
-            http_status=http_status,
-            error_code=exc.code,
-            error_reason=exc.reason,
-        )
-
-    outcome = classify_core_signal_response(http_status, core_response)
-    log.info(
-        "    outcome=%s | code=%s | status=%s | orderId=%s",
-        outcome.value,
-        core_response.code,
-        core_response.status.value if core_response.status is not None else None,
-        core_response.order_id,
-    )
-    return SignalReceipt(
-        receipt_schema_version=SIGNAL_RECEIPT_SCHEMA_VERSION,
-        outcome=outcome,
-        market=market,
-        action=action,
-        decision_id=decision_id,
-        request_id=request_id,
-        request_body_sha256=request_body_sha256,
-        received_at=utc_now(),
-        http_status=http_status,
-        core_response=core_response,
-        error_code="unresolved_core_result" if outcome is ReceiptOutcome.UNRESOLVED else None,
-        error_reason=(
-            "core result requires reconciliation"
-            if outcome is ReceiptOutcome.UNRESOLVED
-            else None
-        ),
-    )
-
-
-def send_signal(
-    market: str,
-    action: str,
-    url: str = TRADE_CORE_URL,
-    *,
-    price: float | None = None,
-    state: str | None = None,
-    conviction: float | None = None,
-    reason: str | None = None,
-    strategy: str | None = None,
-    idempotency_key: str | None = None,
-    signal_time: str | int | float | None = None,
-    decision_id: str | None = None,
-    execution_state_dir: Path | None = None,
-) -> SignalReceipt:
-    """trade-core 신호 처리 결과를 항상 typed receipt로 반환한다."""
-    normalized_action = action.strip().upper()
-    if idempotency_key is None:
-        idempotency_key = build_idempotency_key(
-            market,
-            normalized_action,
-            strategy=strategy,
-            signal_time=signal_time,
-            state=state,
-            reason=reason,
-            price=price,
-            conviction=conviction,
-        )
-    resolved_decision_id = decision_id or _decision_id_for_request(
-        market,
-        normalized_action,
-        idempotency_key,
-    )
-    payload = {
-        "market": market,
-        "action": normalized_action,
-        "idempotencyKey": idempotency_key,
-    }
-    optional_fields = {
-        "strategy": strategy,
-        "state": state,
-        "conviction": conviction,
-        "reason": reason,
-    }
-    payload.update({key: value for key, value in optional_fields.items() if value is not None})
-    body = _canonical_body(payload)
-    request_body_sha256 = hashlib.sha256(body).hexdigest()
-    log.info("[→] 신호 전송: %s  →  %s", payload, url)
-
-    try:
-        headers = _signature_headers(body, _signal_secret())
-    except ValueError as exc:
-        log.error("[X] 신호 서명 실패 — %s", exc)
-        receipt = SignalReceipt(
-            receipt_schema_version=SIGNAL_RECEIPT_SCHEMA_VERSION,
-            outcome=ReceiptOutcome.CONFIRMED_NO_ORDER,
-            market=market,
-            action=normalized_action,
-            decision_id=resolved_decision_id,
-            request_id=idempotency_key,
-            request_body_sha256=request_body_sha256,
-            received_at=utc_now(),
-            http_status=None,
-            error_code="signal_signing_failed",
-            error_reason="signal signing failed before request",
-        )
-        _record_receipt(
-            receipt,
-            price=price,
-            state=state,
-            conviction=conviction,
-            reason=reason,
-            strategy=strategy,
-        )
-        return receipt
-
-    guard = ExecutionGuardStore(execution_state_dir)
-    is_order_action = normalized_action in {"BUY", "SELL"}
-
-    if is_order_action:
-        with guard.market_lock(market):
-            try:
-                guard.assert_clear(market)
-            except MarketBlockedError:
-                receipt = SignalReceipt(
-                    receipt_schema_version=SIGNAL_RECEIPT_SCHEMA_VERSION,
-                    outcome=ReceiptOutcome.BLOCKED,
-                    market=market,
-                    action=normalized_action,
-                    decision_id=resolved_decision_id,
-                    request_id=idempotency_key,
-                    request_body_sha256=request_body_sha256,
-                    received_at=utc_now(),
-                    http_status=None,
-                    error_code="market_execution_unresolved",
-                    error_reason="market has an unresolved execution",
-                )
-            else:
-                guard.mark_submitting(
-                    market=market,
-                    decision_id=resolved_decision_id,
-                    request_id=idempotency_key,
-                    request_body_sha256=request_body_sha256,
-                )
-                receipt = _request_receipt(
-                    market=market,
-                    action=normalized_action,
-                    url=url,
-                    body=body,
-                    headers=headers,
-                    decision_id=resolved_decision_id,
-                    request_id=idempotency_key,
-                    request_body_sha256=request_body_sha256,
-                )
-                guard.finish(receipt)
-    else:
-        receipt = _request_receipt(
-            market=market,
-            action=normalized_action,
-            url=url,
-            body=body,
-            headers=headers,
-            decision_id=resolved_decision_id,
-            request_id=idempotency_key,
-            request_body_sha256=request_body_sha256,
-        )
-
-    _record_receipt(
-        receipt,
-        price=price,
-        state=state,
-        conviction=conviction,
-        reason=reason,
-        strategy=strategy,
-    )
-    return receipt
-
-
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
-    market = sys.argv[1] if len(sys.argv) > 1 else "KRW-BTC"
-    action = sys.argv[2] if len(sys.argv) > 2 else "BUY"
-    send_signal(market, action.upper())
+    print(
+        "[BLOCKED] common.signal_client 직접 실행은 비활성화되었습니다. "
+        "Core DryRun 전송은 공통 runner만 사용하세요.",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)

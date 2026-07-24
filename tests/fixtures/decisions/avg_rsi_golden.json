@@ -1,0 +1,62 @@
+{
+  "fixture_version": 1,
+  "generator": {
+    "kind": "sine_drift",
+    "start_opened_at": "2026-01-01T00:00:00+00:00",
+    "timeframe_days": 1,
+    "count": 62,
+    "base": 100.0,
+    "drift": -0.1,
+    "amplitude": 3.0,
+    "frequency": 0.1,
+    "phase": 2.0,
+    "wick": 1.0,
+    "volume": 100.0
+  },
+  "expected_observations": {
+    "close": 96.80966943253526,
+    "fast_ma": 96.7750890405143,
+    "slow_ma": 96.72212492963602,
+    "rsi": 61.31784196230167,
+    "atr_pct": 0.020659093370768718,
+    "volume_ratio": 1.0
+  },
+  "cases": [
+    {
+      "name": "golden_cross_buy",
+      "execution_position": "FLAT",
+      "reference_close": null,
+      "expected_action": "BUY",
+      "expected_reason_code": "GOLDEN_CROSS",
+      "expected_reason": "골든크로스: MA20가 MA60 위로 전환",
+      "expect_trade_plan": true
+    },
+    {
+      "name": "open_position_held",
+      "execution_position": "OPEN",
+      "reference_close": 100.0,
+      "expected_action": "HOLD",
+      "expected_reason_code": "POSITION_HELD",
+      "expected_reason": "보유 유지",
+      "expect_trade_plan": true
+    },
+    {
+      "name": "take_profit_sell",
+      "execution_position": "OPEN",
+      "reference_close": 80.0,
+      "expected_action": "SELL",
+      "expected_reason_code": "TAKE_PROFIT",
+      "expected_reason": "익절: 진입가 대비 +18.0% 도달",
+      "expect_trade_plan": false
+    },
+    {
+      "name": "stop_loss_sell",
+      "execution_position": "OPEN",
+      "reference_close": 120.0,
+      "expected_action": "SELL",
+      "expected_reason_code": "STOP_LOSS",
+      "expected_reason": "손절: 진입가 대비 -8.0% 이탈",
+      "expect_trade_plan": false
+    }
+  ]
+}

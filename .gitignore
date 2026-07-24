@@ -33,6 +33,11 @@ news/
 
 # ── 실행 스크립트 (로컬 전용) ──
 *.sh
+# 재시작 복구 계약이 고정된 운영 진입점은 추적한다.
+!start-btc.sh
+!start-eth.sh
+!stop-btc.sh
+!stop-eth.sh
 
 # ── 로그 ──
 logs/

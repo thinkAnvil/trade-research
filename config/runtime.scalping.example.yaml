@@ -1,0 +1,15 @@
+# Safe one-shot preview for the official Scalping plug-in.  This never sends.
+schemaVersion: 1
+profile: preview-scalping
+market: KRW-BTC
+executionMode: DRY_RUN
+launchIntent: evaluate-only
+activeStrategy: scalping
+timeframe: minutes/1
+candleCount: 2880
+intervalSeconds: 0
+evaluationPosition: FLAT
+catalogRoot: ../strategy_plugins
+strategyConfig: ../strategy_plugins/scalping/config.yaml
+runtimeStateRoot: ../data/runtime
+statusDir: ../data

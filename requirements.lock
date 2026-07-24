@@ -1,0 +1,30 @@
+# Fully pinned Python 3.12 environment verified on 2026-07-23.
+# Regenerate intentionally after the complete test suite passes.
+
+PyYAML==6.0.3
+attrs==26.1.0
+certifi==2026.5.20
+charset-normalizer==3.4.7
+contourpy==1.3.3
+cycler==0.12.1
+fonttools==4.63.0
+idna==3.18
+jsonschema-specifications==2025.9.1
+jsonschema==4.26.0
+kiwisolver==1.5.0
+matplotlib==3.10.9
+numpy==2.4.6
+packaging==26.2
+pandas==3.0.3
+pillow==12.2.0
+psycopg2-binary==2.9.12
+pyparsing==3.3.2
+python-dateutil==2.9.0.post0
+referencing==0.37.0
+requests==2.34.2
+rpds-py==2026.6.3
+setuptools==80.9.0
+six==1.17.0
+typing_extensions==4.16.0
+urllib3==2.7.0
+wheel==0.45.1

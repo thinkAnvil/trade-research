@@ -2,19 +2,25 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Mapping
 
 
-SIGNAL_RECEIPT_SCHEMA_VERSION = 1
-CORE_SIGNAL_SCHEMA_VERSION = 1
+SIGNAL_RECEIPT_SCHEMA_VERSION = 2
+CORE_SIGNAL_SCHEMA_VERSION = 2
 CORE_SIGNAL_REQUIRED_FIELDS = frozenset({
     "schemaVersion",
     "executed",
     "submittedNow",
+    "replayed",
     "reconciliationRequired",
+    "decisionId",
+    "deliveryId",
+    "correlationId",
+    "requestBodySha256",
     "orderId",
     "side",
     "status",
@@ -22,6 +28,7 @@ CORE_SIGNAL_REQUIRED_FIELDS = frozenset({
     "reason",
     "code",
 })
+_REQUEST_BODY_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class ReceiptOutcome(str, Enum):
@@ -64,13 +71,20 @@ DEFINITE_NO_ORDER_CODES = frozenset({
     "risk_rejected",
     "invalid_action",
     "market_not_allowed",
-    "idempotency_key_required",
     "market_data_fetch_failed",
     "invalid_request",
     "signal_auth_missing",
     "signal_auth_stale",
     "signal_auth_invalid",
     "signal_auth_not_configured",
+    "signal_schema_upgrade_required",
+    "signal_contract_invalid",
+    "signal_body_not_canonical",
+    "signal_scope_mismatch",
+    "signal_time_invalid",
+    "signal_decision_id_mismatch",
+    "signal_delivery_id_mismatch",
+    "signal_expired",
 })
 
 
@@ -87,7 +101,12 @@ class CoreSignalResponse:
     schema_version: int
     executed: bool
     submitted_now: bool
+    replayed: bool
     reconciliation_required: bool
+    decision_id: str
+    delivery_id: str
+    correlation_id: str
+    request_body_sha256: str
     order_id: str | None
     side: str | None
     status: CoreOrderStatus | None
@@ -130,7 +149,16 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSignalResponse:
+def parse_core_signal_response(
+    payload: Any,
+    *,
+    expected_action: str,
+    expected_decision_id: str | None = None,
+    expected_delivery_id: str | None = None,
+    expected_request_body_sha256: str | None = None,
+) -> CoreSignalResponse:
+    """Validate the Core v2 body and, when supplied, exact request correlation."""
+
     if not isinstance(payload, dict):
         raise SignalResponseContractError(
             "invalid_response_json",
@@ -144,6 +172,12 @@ def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSig
             "required response fields are missing",
         )
 
+    unknown = payload.keys() - CORE_SIGNAL_REQUIRED_FIELDS
+    if unknown:
+        raise SignalResponseContractError(
+            "invalid_response_contract",
+            "unknown response fields are not allowed",
+        )
     schema_version = payload["schemaVersion"]
     if type(schema_version) is not int or schema_version != CORE_SIGNAL_SCHEMA_VERSION:
         raise SignalResponseContractError(
@@ -151,25 +185,44 @@ def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSig
             "response schemaVersion is unsupported",
         )
 
-    for field in ("executed", "submittedNow", "reconciliationRequired"):
+    for field in ("executed", "submittedNow", "replayed", "reconciliationRequired"):
         if type(payload[field]) is not bool:
             raise SignalResponseContractError(
                 "invalid_response_contract",
                 f"response {field} must be boolean",
             )
 
-    code = payload["code"]
-    reason = payload["reason"]
-    if not isinstance(code, str) or not code.strip():
+    code = _required_non_blank_string(payload["code"], "code")
+    reason = _required_non_blank_string(payload["reason"], "reason")
+    decision_id = _required_non_blank_string(payload["decisionId"], "decisionId")
+    delivery_id = _required_non_blank_string(payload["deliveryId"], "deliveryId")
+    correlation_id = _required_non_blank_string(payload["correlationId"], "correlationId")
+    request_body_sha256 = _required_non_blank_string(
+        payload["requestBodySha256"],
+        "requestBodySha256",
+    )
+    if not _REQUEST_BODY_SHA256.fullmatch(request_body_sha256):
         raise SignalResponseContractError(
             "invalid_response_contract",
-            "response code is invalid",
+            "response requestBodySha256 must be bare lowercase 64-hex",
         )
-    if not isinstance(reason, str) or not reason.strip():
+    if correlation_id != delivery_id:
         raise SignalResponseContractError(
-            "invalid_response_contract",
-            "response reason is invalid",
+            "response_correlation_mismatch",
+            "response correlationId does not match deliveryId",
         )
+
+    expected = (
+        ("decisionId", expected_decision_id, decision_id),
+        ("deliveryId", expected_delivery_id, delivery_id),
+        ("requestBodySha256", expected_request_body_sha256, request_body_sha256),
+    )
+    for field, expected_value, actual_value in expected:
+        if expected_value is not None and actual_value != expected_value:
+            raise SignalResponseContractError(
+                "response_correlation_mismatch",
+                f"response {field} does not match the exact request",
+            )
 
     order_id = _optional_non_blank_string(payload["orderId"], "orderId")
     side = _optional_non_blank_string(payload["side"], "side")
@@ -211,7 +264,14 @@ def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSig
 
     executed = payload["executed"]
     submitted_now = payload["submittedNow"]
+    replayed = payload["replayed"]
     reconciliation_required = payload["reconciliationRequired"]
+
+    if replayed and submitted_now:
+        raise SignalResponseContractError(
+            "invalid_response_contract",
+            "a replay cannot be a new submission",
+        )
 
     if code in {"order_executed", "existing_order"}:
         if not all(context_present):
@@ -219,22 +279,26 @@ def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSig
                 "invalid_response_contract",
                 "order result code requires order context",
             )
-        expected_submitted_now = code == "order_executed"
-        if submitted_now != expected_submitted_now:
-            raise SignalResponseContractError(
-                "invalid_response_contract",
-                "order result submission flag is inconsistent",
-            )
-        if executed != (status in EFFECTIVE_ORDER_STATUSES):
-            raise SignalResponseContractError(
-                "invalid_response_contract",
-                "order result executed flag is inconsistent",
-            )
-        if reconciliation_required:
-            raise SignalResponseContractError(
-                "invalid_response_contract",
-                "order result cannot require reconciliation",
-            )
+        if code == "existing_order":
+            if submitted_now or executed or not reconciliation_required:
+                raise SignalResponseContractError(
+                    "invalid_response_contract",
+                    "existing order flags are inconsistent",
+                )
+        elif replayed:
+            expected_executed = status in EFFECTIVE_ORDER_STATUSES
+            if submitted_now or executed != expected_executed or reconciliation_required:
+                raise SignalResponseContractError(
+                    "invalid_response_contract",
+                    "replayed order flags are inconsistent",
+                )
+        else:
+            expected_executed = status in EFFECTIVE_ORDER_STATUSES
+            if not submitted_now or executed != expected_executed or reconciliation_required:
+                raise SignalResponseContractError(
+                    "invalid_response_contract",
+                    "new order result flags are inconsistent",
+                )
 
     if submitted_now and not all(context_present):
         raise SignalResponseContractError(
@@ -251,11 +315,6 @@ def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSig
             "invalid_response_contract",
             "new submission code is inconsistent",
         )
-    if submitted_now and not executed and status not in NO_FILL_ORDER_STATUSES:
-        raise SignalResponseContractError(
-            "invalid_response_contract",
-            "unsuccessful new submission status is inconsistent",
-        )
     if executed and not all(context_present):
         raise SignalResponseContractError(
             "invalid_response_contract",
@@ -269,15 +328,8 @@ def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSig
     if executed and reconciliation_required:
         raise SignalResponseContractError(
             "invalid_response_contract",
-            "executed response cannot require reconciliation",
+            "executed response flags are inconsistent",
         )
-    if executed:
-        expected_code = "order_executed" if submitted_now else "existing_order"
-        if code != expected_code:
-            raise SignalResponseContractError(
-                "invalid_response_contract",
-                "executed response code is inconsistent",
-            )
 
     raw_fields = dict(payload)
     extra_fields = {
@@ -289,13 +341,18 @@ def parse_core_signal_response(payload: Any, *, expected_action: str) -> CoreSig
         schema_version=schema_version,
         executed=executed,
         submitted_now=submitted_now,
+        replayed=replayed,
         reconciliation_required=reconciliation_required,
+        decision_id=decision_id,
+        delivery_id=delivery_id,
+        correlation_id=correlation_id,
+        request_body_sha256=request_body_sha256,
         order_id=order_id,
         side=side,
         status=status,
         dry_run=dry_run,
-        reason=reason.strip(),
-        code=code.strip(),
+        reason=reason,
+        code=code,
         raw_fields=raw_fields,
         extra_fields=extra_fields,
     )
@@ -305,6 +362,12 @@ def classify_core_signal_response(
     http_status: int,
     response: CoreSignalResponse,
 ) -> ReceiptOutcome:
+    if http_status == 202 or response.code == "idempotency_in_progress":
+        return ReceiptOutcome.UNRESOLVED
+
+    if response.code == "existing_order":
+        return ReceiptOutcome.UNRESOLVED
+
     if response.reconciliation_required:
         return ReceiptOutcome.UNRESOLVED
 
@@ -326,12 +389,21 @@ def classify_core_signal_response(
     return ReceiptOutcome.UNRESOLVED
 
 
-def _optional_non_blank_string(value: Any, field: str) -> str | None:
-    if value is None:
-        return None
+def _required_non_blank_string(value: Any, field: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise SignalResponseContractError(
             "invalid_response_contract",
             f"response {field} is invalid",
         )
-    return value.strip()
+    if value != value.strip():
+        raise SignalResponseContractError(
+            "invalid_response_contract",
+            f"response {field} has non-canonical boundary whitespace",
+        )
+    return value
+
+
+def _optional_non_blank_string(value: Any, field: str) -> str | None:
+    if value is None:
+        return None
+    return _required_non_blank_string(value, field)

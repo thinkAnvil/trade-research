@@ -1,0 +1,1 @@
+"""Official Scalping StrategyPlugin package."""
