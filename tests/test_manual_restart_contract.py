@@ -38,6 +38,7 @@ class ManualRestartContractTest(unittest.TestCase):
         self.assertNotIn("--send", managed)
         self.assertNotIn("recover-execution", managed)
         self.assertIn("TRADE_RESEARCH_RUNTIME_CONFIG", managed)
+        self.assertIn("TRADE_RESEARCH_SKIP_DOTENV", managed)
         self.assertIn("trade_research.cli inspect-runtime-config", managed)
         self.assertIn("trade_research.cli run", managed)
         self.assertIn("trade_research.cli activate-and-run", managed)

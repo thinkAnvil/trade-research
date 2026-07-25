@@ -39,6 +39,7 @@ from trade_research.runtime.namespace import (
     RuntimeScope,
     derive_effective_config_digest,
 )
+from trade_research.runtime.release_fixture import ReleaseFixtureMarketDataPort
 from trade_research.runtime.runner import (
     CommonStrategyRunner,
     RunnerCycleResult,
@@ -354,6 +355,7 @@ def _assert_activation_target(
         current.status_dir,
         current.evaluation_position,
         current.core_dry_run,
+        current.release_fixture,
     )
     candidate_platform = (
         candidate.catalog_root,
@@ -361,11 +363,12 @@ def _assert_activation_target(
         candidate.status_dir,
         candidate.evaluation_position,
         candidate.core_dry_run,
+        candidate.release_fixture,
     )
     if current_platform != candidate_platform:
         raise ValueError(
             "candidate may change strategy runtime inputs only; catalogRoot, "
-            "runtimeStateRoot, statusDir, evaluationPosition and coreDryRun "
+            "runtimeStateRoot, statusDir, evaluationPosition, coreDryRun and releaseFixture "
             "platform bindings must remain unchanged"
         )
 
@@ -468,7 +471,14 @@ def _assemble(
         timeframe=config.timeframe,
         effective_config_digest=effective_config_digest,
     )
-    market_data = UpbitClosedCandleMarketDataPort(count=config.candle_count)
+    if config.release_fixture is None:
+        market_data = UpbitClosedCandleMarketDataPort(count=config.candle_count)
+    else:
+        market_data = ReleaseFixtureMarketDataPort(
+            count=config.candle_count,
+            path=config.release_fixture.path,
+            expected_sha256=config.release_fixture.sha256,
+        )
     startup_guard = None
     signal_port = None
 

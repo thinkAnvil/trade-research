@@ -55,6 +55,7 @@ class RuntimeConfigTest(unittest.TestCase):
         self.assertEqual(config.runtime_state_root, (self.root / "state").resolve())
         self.assertEqual(config.status_dir, (self.root / "status").resolve())
         self.assertIsNone(config.core_dry_run)
+        self.assertIsNone(config.release_fixture)
         self.assertEqual(config.source_path, self.path.resolve())
         with self.assertRaises(FrozenInstanceError):
             config.profile = "changed"  # type: ignore[misc]
@@ -262,6 +263,59 @@ class RuntimeConfigTest(unittest.TestCase):
                 self._write(raw)
                 self._assert_error(RuntimeConfigErrorCode.CONTRACT_INVALID)
 
+
+    def test_release_fixture_is_pinned_and_restricted_to_core_dryrun(self):
+        raw = _valid_config()
+        raw["launchIntent"] = "core-dryrun"
+        raw["coreDryRun"] = _core_dryrun_config()
+        raw["releaseFixture"] = {
+            "path": "../fixtures/g5.json",
+            "sha256": "sha256:" + "a" * 64,
+        }
+        self._write(raw)
+
+        parsed = load_runtime_config(self.path)
+
+        self.assertIsNotNone(parsed.release_fixture)
+        fixture = parsed.release_fixture
+        assert fixture is not None
+        self.assertEqual(fixture.path, (self.root / "fixtures" / "g5.json").resolve())
+        self.assertEqual(fixture.sha256, "sha256:" + "a" * 64)
+
+        raw = _valid_config()
+        raw["releaseFixture"] = {
+            "path": "../fixtures/g5.json",
+            "sha256": "sha256:" + "a" * 64,
+        }
+        self._write(raw)
+        self._assert_error(RuntimeConfigErrorCode.CONTRACT_INVALID)
+
+    def test_release_fixture_contract_rejects_missing_unknown_and_bad_digest(self):
+        mutations = (
+            {"path": "../fixtures/g5.json"},
+            {"sha256": "sha256:" + "a" * 64},
+            {
+                "path": "../fixtures/g5.json",
+                "sha256": "sha256:" + "a" * 64,
+                "secret": "forbidden",
+            },
+            {
+                "path": "../fixtures/g5.json",
+                "sha256": "SHA256:" + "a" * 64,
+            },
+            {
+                "path": "../fixtures/g5.json",
+                "sha256": "sha256:" + "A" * 64,
+            },
+        )
+        for fixture in mutations:
+            with self.subTest(fixture=fixture):
+                raw = _valid_config()
+                raw["launchIntent"] = "core-dryrun"
+                raw["coreDryRun"] = _core_dryrun_config()
+                raw["releaseFixture"] = fixture
+                self._write(raw)
+                self._assert_error(RuntimeConfigErrorCode.CONTRACT_INVALID)
 
     def test_core_dryrun_url_is_strict_and_position_url_derivation_is_stable(self):
         invalid_urls = (

@@ -41,7 +41,7 @@ _REQUIRED_FIELDS = frozenset({
     "runtimeStateRoot",
     "statusDir",
 })
-_OPTIONAL_FIELDS = frozenset({"coreDryRun"})
+_OPTIONAL_FIELDS = frozenset({"coreDryRun", "releaseFixture"})
 _CORE_DRYRUN_FIELDS = frozenset({
     "signalUrl",
     "serviceId",
@@ -49,6 +49,7 @@ _CORE_DRYRUN_FIELDS = frozenset({
     "positionMaxAgeSeconds",
     "signalExpiresAfterSeconds",
 })
+_RELEASE_FIXTURE_FIELDS = frozenset({"path", "sha256"})
 _MARKET = re.compile(r"^[A-Z0-9]+-[A-Z0-9]+$")
 _PROFILE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 _STRATEGY_ID = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -89,6 +90,12 @@ class CoreDryRunConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class ReleaseFixtureConfig:
+    path: Path
+    sha256: str
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeConfig:
     schema_version: int
     profile: str
@@ -105,6 +112,7 @@ class RuntimeConfig:
     runtime_state_root: Path
     status_dir: Path
     core_dry_run: CoreDryRunConfig | None
+    release_fixture: ReleaseFixtureConfig | None
     source_path: Path
 
     @classmethod
@@ -204,6 +212,7 @@ def load_runtime_config(path: Path) -> RuntimeConfig:
     )
 
     base = source_path.parent
+    release_fixture_raw = raw.get("releaseFixture")
     core_dry_run_raw = raw.get("coreDryRun")
     if launch_intent is LaunchIntent.CORE_DRYRUN:
         if "coreDryRun" not in raw:
@@ -227,6 +236,13 @@ def load_runtime_config(path: Path) -> RuntimeConfig:
             _fail("coreDryRun is forbidden unless launchIntent=core-dryrun")
         core_dry_run = None
 
+    if "releaseFixture" in raw:
+        if launch_intent is not LaunchIntent.CORE_DRYRUN:
+            _fail("releaseFixture is restricted to launchIntent=core-dryrun")
+        release_fixture = _release_fixture(release_fixture_raw, base=base)
+    else:
+        release_fixture = None
+
     return RuntimeConfig(
         schema_version=schema_version,
         profile=profile,
@@ -247,6 +263,7 @@ def load_runtime_config(path: Path) -> RuntimeConfig:
         ),
         status_dir=_path(raw["statusDir"], "statusDir", base),
         core_dry_run=core_dry_run,
+        release_fixture=release_fixture,
         source_path=source_path,
     )
 
@@ -298,6 +315,31 @@ def _core_dry_run(
             market,
             execution_mode.value,
         ),
+    )
+
+
+def _release_fixture(
+    value: object,
+    *,
+    base: Path,
+) -> ReleaseFixtureConfig:
+    if not isinstance(value, dict) or any(not isinstance(key, str) for key in value):
+        _fail("releaseFixture must be a string-keyed object")
+    missing = _RELEASE_FIXTURE_FIELDS - set(value)
+    unknown = set(value) - _RELEASE_FIXTURE_FIELDS
+    if missing or unknown:
+        details = []
+        if missing:
+            details.append(f"missing fields: {sorted(missing)}")
+        if unknown:
+            details.append(f"unknown fields: {sorted(unknown)}")
+        _fail("releaseFixture " + "; ".join(details))
+    digest = _text(value["sha256"], "releaseFixture.sha256")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+        _fail("releaseFixture.sha256 must be sha256:<64 lowercase hex>")
+    return ReleaseFixtureConfig(
+        path=_path(value["path"], "releaseFixture.path", base),
+        sha256=digest,
     )
 
 

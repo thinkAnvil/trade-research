@@ -271,6 +271,34 @@ class CommonStrategyRunnerTest(unittest.TestCase):
             self.assertEqual(harness.publisher.read().status, "error")
             self.assertEqual(harness.publisher.read().consecutive_errors, 1)
 
+    def test_delivery_failure_never_advances_last_success_timestamp(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            harness = _Harness(
+                Path(temporary),
+                launch_intent=LaunchIntent.CORE_DRYRUN,
+                outcome=ReceiptOutcome.CONFIRMED_NO_ORDER,
+            )
+            harness.runner.run_once()
+            before = harness.publisher.read()
+            self.assertEqual(before.last_success_at, NOW)
+
+            failed_at = NOW + timedelta(minutes=10)
+            harness.market_data.closed_at += timedelta(minutes=10)
+            harness.publisher._clock = lambda: failed_at
+            harness.runner._clock = lambda: failed_at
+            with patch.object(
+                harness.signal,
+                "deliver",
+                side_effect=RuntimeError("injected delivery failure"),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "injected delivery failure"):
+                    harness.runner.run_once()
+
+            after = harness.publisher.read()
+            self.assertEqual(after.status, "error")
+            self.assertEqual(after.last_success_at, before.last_success_at)
+            self.assertEqual(after.last_error_at, failed_at)
+
     def test_blocked_delivery_is_process_error_and_does_not_commit(self):
         with tempfile.TemporaryDirectory() as temporary:
             harness = _Harness(
@@ -580,6 +608,7 @@ class _MarketData:
 
     def __init__(self, close: float = 120.0) -> None:
         self.close = close
+        self.closed_at = CLOSED_AT
         self.return_market = "KRW-BTC"
 
     def load_closed_market(self, *, market, timeframe, evaluated_at):
@@ -587,8 +616,8 @@ class _MarketData:
             market=self.return_market,
             timeframe=timeframe,
             candles=(ClosedCandle(
-                opened_at=CLOSED_AT - timedelta(minutes=10),
-                closed_at=CLOSED_AT,
+                opened_at=self.closed_at - timedelta(minutes=10),
+                closed_at=self.closed_at,
                 open=self.close,
                 high=self.close,
                 low=self.close,
@@ -596,7 +625,7 @@ class _MarketData:
                 volume=1.0,
             ),),
             source="fixture",
-            fetched_at=CLOSED_AT,
+            fetched_at=self.closed_at,
             evaluated_at=evaluated_at,
         )
 

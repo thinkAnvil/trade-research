@@ -6,6 +6,7 @@ from trade_research.runtime.adapters import (
 )
 from trade_research.runtime.config import (
     CoreDryRunConfig,
+    ReleaseFixtureConfig,
     RUNTIME_CONFIG_SCHEMA_VERSION,
     RuntimeConfig,
     RuntimeConfigError,
@@ -34,6 +35,10 @@ from trade_research.runtime.namespace import (
     ExecutionMode,
     NamespaceError,
     RuntimeScope,
+)
+from trade_research.runtime.release_fixture import (
+    ReleaseFixtureError,
+    ReleaseFixtureMarketDataPort,
 )
 from trade_research.runtime.ports import (
     CoreSignalCommand,
@@ -80,6 +85,9 @@ __all__ = [
     "ProcessStatusError",
     "ProcessStatusPublisher",
     "RUNTIME_CONFIG_SCHEMA_VERSION",
+    "ReleaseFixtureConfig",
+    "ReleaseFixtureError",
+    "ReleaseFixtureMarketDataPort",
     "RunnerAlreadyActiveError",
     "RunnerCycleResult",
     "RunnerInstanceLock",
