@@ -1,0 +1,23 @@
+# BTC 공개 Upbit candle + Core DryRun의 Scalping 교체 후보 원본.
+# intervalSeconds는 초기 로컬 검증값이며 지속 운영 전 호출량/지연 실측이 필요하다.
+# 480은 현재 설정의 최대 lookback이며, 범위 안의 무체결 gap은 계속 fail-closed한다.
+schemaVersion: 1
+profile: btc
+market: KRW-BTC
+executionMode: DRY_RUN
+launchIntent: core-dryrun
+activeStrategy: scalping
+timeframe: minutes/1
+candleCount: 480
+intervalSeconds: 60
+evaluationPosition: UNKNOWN
+catalogRoot: ../strategy_plugins
+strategyConfig: ../strategy_plugins/scalping/config.yaml
+runtimeStateRoot: ../data/runtime
+statusDir: ../data
+coreDryRun:
+  signalUrl: http://127.0.0.1:8080/api/signals
+  serviceId: trade-research
+  signalSecretEnv: TRADECORE_SIGNAL_SECRET
+  positionMaxAgeSeconds: 15
+  signalExpiresAfterSeconds: 45

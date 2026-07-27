@@ -38,6 +38,10 @@ news/
 !start-eth.sh
 !stop-btc.sh
 !stop-eth.sh
+!scripts/runtime-process-lib.sh
+!scripts/start-managed.sh
+!scripts/stop-managed.sh
+!scripts/install-managed-config.sh
 
 # ── 로그 ──
 logs/
@@ -45,6 +49,10 @@ logs/
 
 # ── 실행 PID 파일 (로컬 전용) ──
 .pid*
+.ready-*.json
+.start-stop-*.lock
+/runtime/
+/config/runtime.*.active.yaml
 
 # ── OS 부스러기 ──
 .DS_Store

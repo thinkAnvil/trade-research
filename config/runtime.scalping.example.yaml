@@ -1,4 +1,5 @@
 # Safe one-shot preview for the official Scalping plug-in.  This never sends.
+# 480은 현재 설정의 최대 lookback이며, 범위 안의 무체결 gap은 계속 fail-closed한다.
 schemaVersion: 1
 profile: preview-scalping
 market: KRW-BTC
@@ -6,7 +7,7 @@ executionMode: DRY_RUN
 launchIntent: evaluate-only
 activeStrategy: scalping
 timeframe: minutes/1
-candleCount: 2880
+candleCount: 480
 intervalSeconds: 0
 evaluationPosition: FLAT
 catalogRoot: ../strategy_plugins
