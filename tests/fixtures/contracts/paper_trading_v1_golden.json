@@ -1,0 +1,245 @@
+{
+  "contract": "paper-trading-accounting-v1",
+  "schemaVersion": 1,
+  "formulaVersion": "PTP_ACCOUNTING_V1",
+  "fixturePurpose": "DETERMINISTIC_CONTRACT_TEST_ONLY_NOT_A_TRADING_RECOMMENDATION",
+  "requiredSettings": [
+    "initialCashKrw",
+    "buyOrderNotionalKrw",
+    "bidFeeRate",
+    "askFeeRate",
+    "feeRateSource",
+    "minOrderNotionalKrw",
+    "volumeQuantum"
+  ],
+  "units": {
+    "money": "KRW_DECIMAL",
+    "assetVolume": "BASE_ASSET_DECIMAL",
+    "feeRate": "DECIMAL_MULTIPLIER_ONE_IS_100_PERCENT",
+    "slippageBps": "ONE_BPS_IS_0.0001_RATE",
+    "feeRateExample": {
+      "rate": "0.0005",
+      "percent": "0.05"
+    }
+  },
+  "rounding": {
+    "decimalPrecision": 38,
+    "volumeQuantum": "0.00000001",
+    "volumeScale": 8,
+    "volumeRounding": "DOWN",
+    "intermediateMoneyRounding": "NONE_EXACT_DECIMAL",
+    "ratioRounding": "PRECISION_38_HALF_EVEN",
+    "policy": "VOLUME_DOWN_MONEY_EXACT_V1"
+  },
+  "minimumOrder": {
+    "notionalKrw": "5000",
+    "buyBasis": "REQUESTED_QUOTE_NOTIONAL_KRW",
+    "sellBasis": "REQUESTED_VOLUME_TIMES_ESTIMATED_FILL_PRICE_KRW",
+    "rejectedSellPosition": "DUST",
+    "rejectedSellVolumeMutation": "NONE"
+  },
+  "policies": {
+    "historicalFill": "NEXT_COMPLETED_CANDLE_OPEN_WITH_DIRECTIONAL_SLIPPAGE_FULL_V1",
+    "forwardFill": "SIGNAL_RECEIVED_TICKER_WITH_DIRECTIONAL_SLIPPAGE_FULL_V1",
+    "historicalGrossMark": "COMPLETED_CANDLE_CLOSE_V1",
+    "forwardGrossMark": "LATEST_PUBLIC_TICKER_V1",
+    "liquidationMark": "ESTIMATED_SELL_FILL_NET_ASK_FEE_V1",
+    "mddEquityBasis": "LIQUIDATION_EQUITY_V1",
+    "unclosedPosition": "MARK_TO_MARKET_NO_FORCED_CLOSE_V1"
+  },
+  "settings": {
+    "initialCashKrw": "10000",
+    "buyOrderNotionalKrw": "5500",
+    "bidFeeRate": "0.0005",
+    "askFeeRate": "0.0005",
+    "feeRateSource": "FIXTURE_TEST_RATE",
+    "minOrderNotionalKrw": "5000",
+    "volumeQuantum": "0.00000001"
+  },
+  "vectors": {
+    "buy": [
+      {
+        "id": "buy-5500-round-volume-down",
+        "fillPriceKrw": "94780000",
+        "expected": {
+          "outcome": "FILLED",
+          "position": "OPEN",
+          "requestedNotionalKrw": "5500",
+          "requestedVolume": "0.00005802",
+          "requestedGrossAmountKrw": "5499.1356",
+          "executedVolume": "0.00005802",
+          "grossAmountKrw": "5499.1356",
+          "feeRate": "0.0005",
+          "feeAmountKrw": "2.7495678",
+          "cashDeltaKrw": "-5501.8851678",
+          "assetDelta": "0.00005802",
+          "strategyRemainingVolume": "0.00005802"
+        }
+      }
+    ],
+    "sell": [
+      {
+        "id": "sell-price-rise-closes-owned-volume",
+        "strategyOwnedRemainingVolume": "0.00005802",
+        "fillPriceKrw": "100000000",
+        "executedVolume": "0.00005802",
+        "expected": {
+          "outcome": "FILLED",
+          "position": "FLAT",
+          "requestedNotionalKrw": "0",
+          "requestedVolume": "0.00005802",
+          "requestedGrossAmountKrw": "5802",
+          "executedVolume": "0.00005802",
+          "grossAmountKrw": "5802",
+          "feeRate": "0.0005",
+          "feeAmountKrw": "2.901",
+          "cashDeltaKrw": "5799.099",
+          "assetDelta": "-0.00005802",
+          "strategyRemainingVolume": "0"
+        }
+      },
+      {
+        "id": "sell-price-fall-still-closes-owned-volume",
+        "strategyOwnedRemainingVolume": "0.00005802",
+        "fillPriceKrw": "94692000",
+        "executedVolume": "0.00005802",
+        "expected": {
+          "outcome": "FILLED",
+          "position": "FLAT",
+          "requestedNotionalKrw": "0",
+          "requestedVolume": "0.00005802",
+          "requestedGrossAmountKrw": "5494.02984",
+          "executedVolume": "0.00005802",
+          "grossAmountKrw": "5494.02984",
+          "feeRate": "0.0005",
+          "feeAmountKrw": "2.74701492",
+          "cashDeltaKrw": "5491.28282508",
+          "assetDelta": "-0.00005802",
+          "strategyRemainingVolume": "0"
+        }
+      },
+      {
+        "id": "sell-below-minimum-remains-dust",
+        "strategyOwnedRemainingVolume": "0.000055",
+        "fillPriceKrw": "90000000",
+        "executedVolume": "0.000055",
+        "expected": {
+          "outcome": "REJECTED_MIN_NOTIONAL",
+          "position": "DUST",
+          "requestedNotionalKrw": "0",
+          "requestedVolume": "0.000055",
+          "requestedGrossAmountKrw": "4950",
+          "executedVolume": "0",
+          "grossAmountKrw": "0",
+          "feeRate": "0.0005",
+          "feeAmountKrw": "0",
+          "cashDeltaKrw": "0",
+          "assetDelta": "0",
+          "strategyRemainingVolume": "0.000055"
+        }
+      },
+      {
+        "id": "partial-sell-keeps-authoritative-remaining-volume",
+        "strategyOwnedRemainingVolume": "0.00012",
+        "fillPriceKrw": "100000000",
+        "executedVolume": "0.00006",
+        "expected": {
+          "outcome": "PARTIALLY_FILLED",
+          "position": "OPEN",
+          "requestedNotionalKrw": "0",
+          "requestedVolume": "0.00012",
+          "requestedGrossAmountKrw": "12000",
+          "executedVolume": "0.00006",
+          "grossAmountKrw": "6000",
+          "feeRate": "0.0005",
+          "feeAmountKrw": "3",
+          "cashDeltaKrw": "5997",
+          "assetDelta": "-0.00006",
+          "strategyRemainingVolume": "0.00006"
+        }
+      }
+    ],
+    "valuation": [
+      {
+        "id": "gross-and-liquidation-equity-are-distinct",
+        "cashBalanceKrw": "4497.25",
+        "assetVolume": "0.000055",
+        "grossMarkPriceKrw": "90000000",
+        "estimatedSellFillPriceKrw": "90000000",
+        "expected": {
+          "grossEquityKrw": "9447.25",
+          "liquidationGrossAmountKrw": "4950",
+          "liquidationFeeKrw": "2.475",
+          "liquidationEquityKrw": "9444.775"
+        }
+      }
+    ],
+    "risk": [
+      {
+        "id": "liquidation-drawdown-sets-mdd",
+        "previousPeakEquityKrw": "10000",
+        "previousMdd": "0",
+        "liquidationEquityKrw": "9444.775",
+        "expected": {
+          "peakEquityKrw": "10000",
+          "drawdown": "-0.0555225",
+          "mdd": "-0.0555225"
+        }
+      },
+      {
+        "id": "new-liquidation-peak-keeps-historical-mdd",
+        "previousPeakEquityKrw": "10000",
+        "previousMdd": "-0.0555225",
+        "liquidationEquityKrw": "10500",
+        "expected": {
+          "peakEquityKrw": "10500",
+          "drawdown": "0",
+          "mdd": "-0.0555225"
+        }
+      },
+      {
+        "id": "smaller-later-drawdown-does-not-replace-mdd",
+        "previousPeakEquityKrw": "10500",
+        "previousMdd": "-0.0555225",
+        "liquidationEquityKrw": "9975",
+        "expected": {
+          "peakEquityKrw": "10500",
+          "drawdown": "-0.05",
+          "mdd": "-0.0555225"
+        }
+      }
+    ]
+  },
+  "invalidVectors": [
+    {
+      "id": "initial-cash-is-required",
+      "field": "initialCashKrw",
+      "value": null,
+      "expectedError": "initialCashKrw is required"
+    },
+    {
+      "id": "initial-cash-must-be-positive",
+      "field": "initialCashKrw",
+      "value": "0",
+      "expectedError": "initialCashKrw must be positive"
+    },
+    {
+      "id": "negative-bid-fee-rate-is-rejected",
+      "field": "bidFeeRate",
+      "value": "-0.0005",
+      "expectedError": "bidFeeRate must be in [0, 1)"
+    },
+    {
+      "id": "percent-named-fee-field-is-not-a-rate-field",
+      "field": "bidFeePercent",
+      "value": "0.05",
+      "expectedError": "unknown setting field"
+    },
+    {
+      "id": "legacy-ambiguous-fill-policy-is-rejected",
+      "field": "historicalFill",
+      "value": "NEXT_CANDLE_OPEN_FULL",
+      "expectedError": "unknown policy name"
+    }
+  ]
+}
