@@ -7,6 +7,8 @@ from pathlib import Path
 
 from scripts.g5_release_gate import (
     GateFailure,
+    _assert_rejected_min_notional_replay,
+    _assert_replay_response,
     _build_fixture,
     _stored_receipt_response,
     _write_exact_json,
@@ -120,6 +122,72 @@ class G5ReleaseGateFixtureTest(unittest.TestCase):
     def test_stored_receipt_rejects_a_bare_core_response(self):
         with self.assertRaises(GateFailure):
             _stored_receipt_response(b'{"code":"order_executed"}')
+
+    def test_exact_sell_replay_requires_same_stored_filled_order(self):
+        _assert_replay_response(
+            http_status=200,
+            payload={
+                "replayed": True,
+                "code": "order_executed",
+                "status": "FILLED",
+                "dryRun": True,
+                "orderId": "order-1",
+                "requestBodySha256": "sha256-1",
+            },
+            expected_order_id="order-1",
+            expected_body_sha256="sha256-1",
+        )
+
+    def test_exact_sell_replay_rejects_a_different_order(self):
+        with self.assertRaises(GateFailure):
+            _assert_replay_response(
+                http_status=200,
+                payload={
+                    "replayed": True,
+                    "code": "order_executed",
+                    "status": "FILLED",
+                    "dryRun": True,
+                    "orderId": "order-2",
+                    "requestBodySha256": "sha256-1",
+                },
+                expected_order_id="order-1",
+                expected_body_sha256="sha256-1",
+            )
+
+    def test_minimum_notional_replay_has_no_order_or_execution(self):
+        _assert_rejected_min_notional_replay(
+            http_status=200,
+            payload={
+                "replayed": True,
+                "code": "rejected_min_notional",
+                "executed": False,
+                "submittedNow": False,
+                "orderId": None,
+                "side": None,
+                "status": None,
+                "dryRun": None,
+                "requestBodySha256": "sha256-1",
+            },
+            expected_body_sha256="sha256-1",
+        )
+
+    def test_minimum_notional_replay_rejects_execution_work(self):
+        with self.assertRaises(GateFailure):
+            _assert_rejected_min_notional_replay(
+                http_status=200,
+                payload={
+                    "replayed": True,
+                    "code": "rejected_min_notional",
+                    "executed": True,
+                    "submittedNow": False,
+                    "orderId": None,
+                    "side": None,
+                    "status": None,
+                    "dryRun": None,
+                    "requestBodySha256": "sha256-1",
+                },
+                expected_body_sha256="sha256-1",
+            )
 
 
 def _request(market, position, state, config) -> EvaluationRequest:

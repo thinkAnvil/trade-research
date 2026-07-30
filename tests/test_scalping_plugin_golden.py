@@ -4,6 +4,7 @@ import json
 import math
 import unittest
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 
 from backtest.plugin_runner import PluginBacktestRunner, SimulationAssumptions
@@ -101,18 +102,14 @@ class ScalpingPluginGoldenTest(unittest.TestCase):
             market="KRW-BTC",
             timeframe="minutes/1",
             candle_window=500,
-            assumptions=SimulationAssumptions(
-                fee_pct_per_side=0.05,
-                slippage_bps=0.0,
-            ),
+            assumptions=_assumptions(),
         ).run(request.market.candles)
 
         self.assertEqual(result.evaluations, (expected,))
         self.assertEqual(
             result.run_manifest["execution_assumptions"]["sizing_policy"],
-            "FIXED_NOTIONAL_CONVICTION_IS_OBSERVATION_ONLY",
+            "FIXED_QUOTE_NOTIONAL",
         )
-
 
     def test_backtest_commits_scalping_plan_after_next_open_fill(self):
         case = self.fixture["cases"][0]
@@ -133,10 +130,7 @@ class ScalpingPluginGoldenTest(unittest.TestCase):
             market="KRW-BTC",
             timeframe="minutes/1",
             candle_window=500,
-            assumptions=SimulationAssumptions(
-                fee_pct_per_side=0.05,
-                slippage_bps=0.0,
-            ),
+            assumptions=_assumptions(),
         ).run(candles + (continuation,))
 
         self.assertEqual(len(result.fills), 1)
@@ -144,6 +138,19 @@ class ScalpingPluginGoldenTest(unittest.TestCase):
         self.assertEqual(result.fills[0].filled_at, continuation.opened_at)
         self.assertIs(result.final_position, ExecutionPosition.OPEN)
         self.assertIn("open_trade_plan", result.final_strategy_state.values)
+
+
+def _assumptions() -> SimulationAssumptions:
+    return SimulationAssumptions(
+        initial_cash_krw=Decimal("100000"),
+        buy_order_notional_krw=Decimal("5500"),
+        bid_fee_rate=Decimal("0.0005"),
+        ask_fee_rate=Decimal("0.0005"),
+        min_order_notional_krw=Decimal("5500"),
+        volume_quantum=Decimal("0.00000001"),
+        slippage_bps=0.0,
+    )
+
 
 def _request(fixture: dict, case: dict, config_values) -> EvaluationRequest:
     candles = _candles(fixture["generators"][case["generator"]])

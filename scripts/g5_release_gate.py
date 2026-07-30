@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import requests
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from common.position_snapshot_client import PositionSnapshotClient, PositionState
+from common.signal_contract import hmac_signature
 from common.signal_outbox import OutboxStatus, SignalOutbox
 from trade_research.runtime.coordination import managed_outbox_path
 
@@ -30,6 +32,8 @@ from trade_research.runtime.coordination import managed_outbox_path
 UTC = timezone.utc
 SERVICE_ID = "trade-research"
 TIMEFRAME = "minutes/1"
+TIMESTAMP_HEADER = "X-TradeCore-Timestamp"
+SIGNATURE_HEADER = "X-TradeCore-Signature"
 
 
 class GateFailure(RuntimeError):
@@ -48,6 +52,13 @@ def main() -> int:
     try:
         run_gate(args)
     except Exception as exc:
+        try:
+            _record_blocked_release_artifact(args, exc)
+        except Exception as artifact_exc:
+            print(
+                f"G5 BLOCKED artifact error: {type(artifact_exc).__name__}: {artifact_exc}",
+                file=sys.stderr,
+            )
         print(f"G5 BLOCKED: {type(exc).__name__}: {exc}", file=sys.stderr)
         return 2
     print(f"G5 PASS artifact={args.artifact_dir.resolve()}")
@@ -112,6 +123,7 @@ def run_gate(args) -> None:
 
     events_path = artifact / "phase-events.jsonl"
     source_before = _source_inventory()
+    prior_delivery_ids = _acknowledged_delivery_ids(args.profile, args.market)
     _event(events_path, "DATA", "READY", {
         "fixtureSha256": fixture_digest,
         "market": args.market,
@@ -188,9 +200,24 @@ def run_gate(args) -> None:
         )
         _event(events_path, "RECONCILIATION", "FLAT", _position_payload(flattened))
 
-        outbox_evidence = _collect_outbox(args.profile, args.market, events_path)
+        outbox_evidence = _collect_outbox(
+            args.profile,
+            args.market,
+            events_path,
+            exclude_delivery_ids=prior_delivery_ids,
+        )
         if [item["action"] for item in outbox_evidence] != ["BUY", "SELL"]:
             raise GateFailure("actual acknowledged delivery sequence is not BUY then SELL")
+
+        replay_evidence = _replay_sell_delivery(
+            profile=args.profile,
+            market=args.market,
+            signal_url=args.signal_url,
+            secret=secret,
+            first_delivery=outbox_evidence[-1],
+            position_client=position_client,
+            events_path=events_path,
+        )
 
         avg_stop = _run_wrapper("stop-managed.sh", args, environment)
         (artifact / "avg-stop.txt").write_text(avg_stop.stdout + avg_stop.stderr, encoding="utf-8")
@@ -229,7 +256,12 @@ def run_gate(args) -> None:
 
         final_position = position_client.query(market=args.market)
         _assert_position(final_position, PositionState.FLAT)
-        final_outbox = _collect_outbox(args.profile, args.market, None)
+        final_outbox = _collect_outbox(
+            args.profile,
+            args.market,
+            None,
+            exclude_delivery_ids=prior_delivery_ids,
+        )
         if len(final_outbox) != 2:
             raise GateFailure("Scalping restart created an unexpected Core delivery")
         _event(events_path, "RECONCILIATION", "FINAL_FLAT", _position_payload(final_position))
@@ -263,6 +295,9 @@ def run_gate(args) -> None:
         "fixtureSha256": fixture_digest,
         "deliveries": outbox_evidence,
         "finalPosition": _position_payload(final_position),
+        "sellReplay": replay_evidence,
+        "replayNewDryRunFills": 0,
+        "historicalAcknowledgedDeliveriesPreserved": len(prior_delivery_ids),
         "commonCodeChangesDuringSwitch": 0,
         "concurrentSendersAdmitted": 0,
         "upbitHttpRequests": 0,
@@ -429,15 +464,36 @@ def _position_payload(snapshot) -> dict[str, object]:
     }
 
 
-def _collect_outbox(profile: str, market: str, events_path: Path | None) -> list[dict[str, object]]:
+def _acknowledged_delivery_ids(profile: str, market: str) -> frozenset[str]:
+    path = managed_outbox_path(profile, market, "DRY_RUN")
+    if not path.exists():
+        return frozenset()
+    store = SignalOutbox(path)
+    return frozenset(
+        entry.delivery_id
+        for entry in store.list_by_status(OutboxStatus.ACKNOWLEDGED)
+    )
+
+
+def _collect_outbox(
+    profile: str,
+    market: str,
+    events_path: Path | None,
+    *,
+    exclude_delivery_ids: frozenset[str] = frozenset(),
+) -> list[dict[str, object]]:
     path = managed_outbox_path(profile, market, "DRY_RUN")
     store = SignalOutbox(path)
     if store.list_pending():
         raise GateFailure("scoped durable outbox still has pending deliveries")
-    entries = sorted(
-        store.list_by_status(OutboxStatus.ACKNOWLEDGED),
-        key=lambda item: item.decision_at,
-    )
+    entries = [
+        entry
+        for entry in sorted(
+            store.list_by_status(OutboxStatus.ACKNOWLEDGED),
+            key=lambda item: item.decision_at,
+        )
+        if entry.delivery_id not in exclude_delivery_ids
+    ]
     evidence = []
     for entry in entries:
         payload = json.loads(entry.body)
@@ -471,6 +527,277 @@ def _collect_outbox(profile: str, market: str, events_path: Path | None) -> list
             })
             _event(events_path, "DELIVERY", "CONFIRMED_FILLED", item)
     return evidence
+
+
+def _replay_sell_delivery(
+    *,
+    profile: str,
+    market: str,
+    signal_url: str,
+    secret: str,
+    first_delivery: dict[str, object],
+    position_client: PositionSnapshotClient,
+    events_path: Path,
+) -> dict[str, object]:
+    """Replay the exact acknowledged SELL body and prove no second fill was created."""
+
+    store = SignalOutbox(managed_outbox_path(profile, market, "DRY_RUN"))
+    delivery_id = first_delivery.get("deliveryId")
+    if not isinstance(delivery_id, str) or not delivery_id:
+        raise GateFailure("first SELL evidence has no deliveryId")
+    matches = [
+        entry
+        for entry in store.list_by_status(OutboxStatus.ACKNOWLEDGED)
+        if entry.delivery_id == delivery_id
+    ]
+    if len(matches) != 1:
+        raise GateFailure("exact acknowledged SELL body is unavailable for replay")
+    sell = matches[0]
+    if sell.action != "SELL":
+        raise GateFailure("replay delivery is not SELL")
+    timestamp = str(int(time.time()))
+    headers = {
+        "Content-Type": "application/json",
+        TIMESTAMP_HEADER: timestamp,
+        SIGNATURE_HEADER: hmac_signature(secret, timestamp, sell.body),
+    }
+    try:
+        response = requests.post(
+            signal_url,
+            data=sell.body,
+            headers=headers,
+            timeout=10,
+        )
+    except requests.exceptions.RequestException as exc:
+        raise GateFailure("exact SELL replay request failed") from exc
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise GateFailure("exact SELL replay response is not JSON") from exc
+
+    _assert_replay_response(
+        http_status=response.status_code,
+        payload=payload,
+        expected_order_id=first_delivery.get("orderId"),
+        expected_body_sha256=sell.body_sha256,
+    )
+    after = position_client.query(market=market)
+    _assert_position(after, PositionState.FLAT)
+    evidence = {
+        "deliveryId": sell.delivery_id,
+        "requestBodySha256": sell.body_sha256,
+        "httpStatus": response.status_code,
+        "replayed": True,
+        "orderId": payload["orderId"],
+        "orderStatus": payload["status"],
+        "newDryRunFills": 0,
+        "evidenceBasis": "stored replay, same orderId, final authoritative FLAT",
+        "positionAfterReplay": _position_payload(after),
+    }
+    _event(events_path, "REPLAY", "NO_NEW_FILL", evidence)
+    return evidence
+
+
+def _assert_replay_response(
+    *,
+    http_status: int,
+    payload: object,
+    expected_order_id: object,
+    expected_body_sha256: str,
+) -> None:
+    if http_status != 200 or not isinstance(payload, dict):
+        raise GateFailure("exact SELL replay was not a successful Core response")
+    if payload.get("replayed") is not True:
+        raise GateFailure("Core did not identify the exact SELL retry as replayed")
+    if payload.get("code") != "order_executed" or payload.get("status") != "FILLED":
+        raise GateFailure("exact SELL replay did not return the stored filled result")
+    if payload.get("dryRun") is not True:
+        raise GateFailure("exact SELL replay is not DryRun evidence")
+    if not expected_order_id or payload.get("orderId") != expected_order_id:
+        raise GateFailure("exact SELL replay returned a different orderId")
+    if payload.get("requestBodySha256") != expected_body_sha256:
+        raise GateFailure("exact SELL replay returned a different body digest")
+
+
+def _record_blocked_release_artifact(args, failure: Exception) -> None:
+    """Record the recognized 5,500 KRW OPEN/DUST safety outcome without marking PASS."""
+
+    artifact = args.artifact_dir.resolve()
+    summary_path = artifact / "summary.json"
+    events_path = artifact / "phase-events.jsonl"
+    if not artifact.exists() or summary_path.exists() or not events_path.exists():
+        return
+
+    events = [
+        json.loads(line)
+        for line in events_path.read_text(encoding="utf-8").splitlines()
+        if line
+    ]
+    data_event = next(
+        (event for event in events if event.get("phase") == "DATA"),
+        None,
+    )
+    if data_event is None:
+        return
+    data_evidence = data_event.get("evidence", {})
+    expected_candles = {
+        data_evidence.get("firstClosedCandleAt"),
+        data_evidence.get("stopClosedCandleAt"),
+    }
+    expected_candles.discard(None)
+    if len(expected_candles) != 2:
+        return
+
+    store = SignalOutbox(managed_outbox_path(args.profile, args.market, "DRY_RUN"))
+    all_entries = store.list_by_status(OutboxStatus.ACKNOWLEDGED)
+    entries = sorted(
+        (
+            entry
+            for entry in all_entries
+            if json.loads(entry.body).get("closedCandleAt") in expected_candles
+        ),
+        key=lambda entry: entry.decision_at,
+    )
+    if [entry.action for entry in entries] != ["BUY", "SELL"]:
+        return
+    deliveries = [_delivery_evidence(entry) for entry in entries]
+    buy, sell = deliveries
+    if buy["receiptCode"] != "order_executed" or buy["orderStatus"] != "FILLED":
+        return
+    if sell["receiptCode"] != "rejected_min_notional" or sell["orderId"] is not None:
+        return
+
+    secret = os.environ.get(args.secret_env)
+    if secret is None or not secret or secret != secret.strip():
+        raise GateFailure(f"{args.secret_env} must be supplied for blocked replay evidence")
+    position_client = PositionSnapshotClient(
+        url=args.signal_url.replace("/api/signals", "/api/position-snapshots/query"),
+        profile=args.profile,
+        mode="DRY_RUN",
+        service_id=SERVICE_ID,
+        secret=secret,
+    )
+    position = position_client.query(market=args.market)
+    _assert_position(position, PositionState.OPEN)
+    replay = _replay_rejected_min_notional(
+        signal_url=args.signal_url,
+        secret=secret,
+        sell=entries[-1],
+        market=args.market,
+        position_client=position_client,
+    )
+    _event(events_path, "REPLAY", "NO_NEW_FILL", replay)
+    _event(events_path, "RELEASE", "BLOCKED_MIN_NOTIONAL", {
+        "requiredFinalPosition": "FLAT",
+        "actualFinalPosition": "OPEN",
+        "reason": str(failure),
+    })
+    summary = {
+        "schemaVersion": 1,
+        "result": "BLOCKED",
+        "profile": args.profile,
+        "market": args.market,
+        "executionMode": "DRY_RUN",
+        "reasonCode": "rejected_min_notional",
+        "reason": str(failure),
+        "minOrderNotionalKrw": "5500",
+        "deliveries": deliveries,
+        "finalPosition": _position_payload(position),
+        "requiredFinalPosition": "FLAT",
+        "sellReplay": replay,
+        "replayNewDryRunFills": 0,
+        "historicalAcknowledgedDeliveriesPreserved": len(all_entries) - len(entries),
+        "exchangeOrders": 0,
+        "dryRunOrders": 1,
+        "releaseCriteriaMet": False,
+    }
+    _write_exact_json(summary_path, summary)
+
+
+def _delivery_evidence(entry) -> dict[str, object]:
+    payload = json.loads(entry.body)
+    receipt = _stored_receipt_response(entry.receipt_body)
+    return {
+        "strategyId": payload["strategyId"],
+        "strategyVersion": payload["strategyVersion"],
+        "configDigest": payload["configDigest"],
+        "decisionId": entry.decision_id,
+        "deliveryId": entry.delivery_id,
+        "action": entry.action,
+        "closedCandleAt": payload["closedCandleAt"],
+        "reasonCode": payload["reasonCode"],
+        "requestBodySha256": entry.body_sha256,
+        "receiptCode": entry.receipt_code,
+        "executed": receipt.get("executed"),
+        "orderId": receipt.get("orderId"),
+        "orderStatus": receipt.get("status"),
+        "dryRun": receipt.get("dryRun"),
+        "reason": receipt.get("reason"),
+    }
+
+
+def _replay_rejected_min_notional(
+    *,
+    signal_url: str,
+    secret: str,
+    sell,
+    market: str,
+    position_client: PositionSnapshotClient,
+) -> dict[str, object]:
+    timestamp = str(int(time.time()))
+    headers = {
+        "Content-Type": "application/json",
+        TIMESTAMP_HEADER: timestamp,
+        SIGNATURE_HEADER: hmac_signature(secret, timestamp, sell.body),
+    }
+    try:
+        response = requests.post(
+            signal_url,
+            data=sell.body,
+            headers=headers,
+            timeout=10,
+        )
+    except requests.exceptions.RequestException as exc:
+        raise GateFailure("minimum-notional SELL replay request failed") from exc
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise GateFailure("minimum-notional SELL replay response is not JSON") from exc
+    _assert_rejected_min_notional_replay(
+        http_status=response.status_code,
+        payload=payload,
+        expected_body_sha256=sell.body_sha256,
+    )
+    after = position_client.query(market=market)
+    _assert_position(after, PositionState.OPEN)
+    return {
+        "deliveryId": sell.delivery_id,
+        "requestBodySha256": sell.body_sha256,
+        "httpStatus": response.status_code,
+        "replayed": True,
+        "code": "rejected_min_notional",
+        "newOrders": 0,
+        "newDryRunFills": 0,
+        "positionAfterReplay": _position_payload(after),
+    }
+
+
+def _assert_rejected_min_notional_replay(
+    *,
+    http_status: int,
+    payload: object,
+    expected_body_sha256: str,
+) -> None:
+    if http_status != 200 or not isinstance(payload, dict):
+        raise GateFailure("minimum-notional SELL replay was not successful")
+    if payload.get("replayed") is not True or payload.get("code") != "rejected_min_notional":
+        raise GateFailure("minimum-notional SELL retry is not the stored rejection replay")
+    if payload.get("executed") is not False or payload.get("submittedNow") is not False:
+        raise GateFailure("minimum-notional SELL replay reports new execution work")
+    if any(payload.get(field) is not None for field in ("orderId", "side", "status", "dryRun")):
+        raise GateFailure("minimum-notional SELL replay contains an order")
+    if payload.get("requestBodySha256") != expected_body_sha256:
+        raise GateFailure("minimum-notional SELL replay returned a different body digest")
 
 
 def _stored_receipt_response(value: bytes | None) -> dict[str, object]:

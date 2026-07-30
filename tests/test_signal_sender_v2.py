@@ -320,6 +320,32 @@ class SignalSenderV2Test(unittest.TestCase):
         self.assertEqual(entry.status, OutboxStatus.UNRESOLVED)
 
     @patch("tests.legacy_signal_client_test_adapter.requests.post")
+    def test_minimum_notional_rejection_is_acknowledged_and_clears_sell_guard(self, post):
+        post.side_effect = lambda *args, **kwargs: _core_no_order_response(
+            *args,
+            status=200,
+            code="rejected_min_notional",
+            **kwargs,
+        )
+
+        receipt = self._send(post, action="SELL")
+
+        self.assertEqual(
+            receipt.outcome,
+            ReceiptOutcome.CONFIRMED_NO_ORDER,
+        )
+        self.assertEqual(
+            receipt.core_response.code,
+            "rejected_min_notional",
+        )
+        entry = SignalOutbox(self.outbox_path).get(receipt.request_id)
+        self.assertEqual(entry.status, OutboxStatus.ACKNOWLEDGED)
+        self.assertEqual(entry.receipt_code, "rejected_min_notional")
+        state = ExecutionGuardStore(self.state_dir).read("KRW-BTC")
+        self.assertEqual(state.status, ExecutionGuardStatus.CLEAR)
+        self.assertEqual(state.outcome, ReceiptOutcome.CONFIRMED_NO_ORDER.value)
+
+    @patch("tests.legacy_signal_client_test_adapter.requests.post")
     def test_terminal_4xx_409_and_410_bindings_are_acknowledged(self, post):
         cases = (
             (400, "signal_contract_invalid", ReceiptOutcome.CONFIRMED_NO_ORDER),

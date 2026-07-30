@@ -103,6 +103,14 @@ class SignalReceiptClassifierTest(unittest.TestCase):
             ReceiptOutcome.CONFIRMED_NO_ORDER,
         )
 
+    def test_project_minimum_rejection_is_terminal_confirmed_no_order(self):
+        response = _parse(_no_order_payload(code="rejected_min_notional"))
+
+        self.assertEqual(
+            classify_core_signal_response(200, response),
+            ReceiptOutcome.CONFIRMED_NO_ORDER,
+        )
+
     def test_exact_response_fields_reject_missing_and_unknown(self):
         valid = _order_payload(status="FILLED", executed=True)
         invalid = (

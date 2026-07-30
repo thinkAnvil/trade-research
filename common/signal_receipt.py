@@ -69,6 +69,7 @@ DEFINITE_NO_ORDER_CODES = frozenset({
     "kill_switch",
     "market_data_rejected",
     "risk_rejected",
+    "rejected_min_notional",
     "invalid_action",
     "market_not_allowed",
     "market_data_fetch_failed",

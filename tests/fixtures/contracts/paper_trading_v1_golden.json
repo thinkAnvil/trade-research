@@ -32,7 +32,9 @@
     "policy": "VOLUME_DOWN_MONEY_EXACT_V1"
   },
   "minimumOrder": {
-    "notionalKrw": "5000",
+    "notionalKrw": "5500",
+    "policySource": "PROJECT_CONSERVATIVE_GATE_USER_DECISION_2026_07_28",
+    "exchangeObservedMinimumNotionalKrw": "5000",
     "buyBasis": "REQUESTED_QUOTE_NOTIONAL_KRW",
     "sellBasis": "REQUESTED_VOLUME_TIMES_ESTIMATED_FILL_PRICE_KRW",
     "rejectedSellPosition": "DUST",
@@ -53,7 +55,7 @@
     "bidFeeRate": "0.0005",
     "askFeeRate": "0.0005",
     "feeRateSource": "FIXTURE_TEST_RATE",
-    "minOrderNotionalKrw": "5000",
+    "minOrderNotionalKrw": "5500",
     "volumeQuantum": "0.00000001"
   },
   "vectors": {
@@ -99,23 +101,43 @@
         }
       },
       {
-        "id": "sell-price-fall-still-closes-owned-volume",
-        "strategyOwnedRemainingVolume": "0.00005802",
-        "fillPriceKrw": "94692000",
-        "executedVolume": "0.00005802",
+        "id": "sell-exact-project-gate-closes-owned-volume",
+        "strategyOwnedRemainingVolume": "0.000055",
+        "fillPriceKrw": "100000000",
+        "executedVolume": "0.000055",
         "expected": {
           "outcome": "FILLED",
           "position": "FLAT",
           "requestedNotionalKrw": "0",
+          "requestedVolume": "0.000055",
+          "requestedGrossAmountKrw": "5500",
+          "executedVolume": "0.000055",
+          "grossAmountKrw": "5500",
+          "feeRate": "0.0005",
+          "feeAmountKrw": "2.75",
+          "cashDeltaKrw": "5497.25",
+          "assetDelta": "-0.000055",
+          "strategyRemainingVolume": "0"
+        }
+      },
+      {
+        "id": "sell-small-price-fall-below-project-gate-remains-dust",
+        "strategyOwnedRemainingVolume": "0.00005802",
+        "fillPriceKrw": "94692000",
+        "executedVolume": "0.00005802",
+        "expected": {
+          "outcome": "REJECTED_MIN_NOTIONAL",
+          "position": "DUST",
+          "requestedNotionalKrw": "0",
           "requestedVolume": "0.00005802",
           "requestedGrossAmountKrw": "5494.02984",
-          "executedVolume": "0.00005802",
-          "grossAmountKrw": "5494.02984",
+          "executedVolume": "0",
+          "grossAmountKrw": "0",
           "feeRate": "0.0005",
-          "feeAmountKrw": "2.74701492",
-          "cashDeltaKrw": "5491.28282508",
-          "assetDelta": "-0.00005802",
-          "strategyRemainingVolume": "0"
+          "feeAmountKrw": "0",
+          "cashDeltaKrw": "0",
+          "assetDelta": "0",
+          "strategyRemainingVolume": "0.00005802"
         }
       },
       {

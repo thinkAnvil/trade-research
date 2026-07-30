@@ -28,7 +28,7 @@ from trade_research.paper_trading import (
 FIXTURE_PATH = (
     Path(__file__).parent / "fixtures" / "contracts" / "paper_trading_v1_golden.json"
 )
-FIXTURE_SHA256 = "0164b25f814874ad8a83106de7608cc74581d5f7caf973e79f3a3b5ddf701c64"
+FIXTURE_SHA256 = "11cae958251c5bdeb3ec91a36bcd99ffd9a30b7f30c0b949ad4462df28843603"
 
 
 class PaperTradingGoldenContractTest(unittest.TestCase):
@@ -72,6 +72,17 @@ class PaperTradingGoldenContractTest(unittest.TestCase):
             },
         )
         self.assertTrue(required.isdisjoint({"bidFeePercent", "askFeePercent", "feePctPerSide"}))
+
+        minimum_order = self.golden["minimumOrder"]
+        self.assertEqual(Decimal(minimum_order["notionalKrw"]), Decimal("5500"))
+        self.assertEqual(
+            Decimal(minimum_order["exchangeObservedMinimumNotionalKrw"]),
+            Decimal("5000"),
+        )
+        self.assertEqual(
+            minimum_order["policySource"],
+            "PROJECT_CONSERVATIVE_GATE_USER_DECISION_2026_07_28",
+        )
 
         policies = self.golden["policies"]
         parsed = PaperTradingPolicies(
