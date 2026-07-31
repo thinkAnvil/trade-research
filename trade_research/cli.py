@@ -1,4 +1,4 @@
-"""Official reduced-G3 CLI for validation, evaluation, and managed runs."""
+"""Official CLI for strategy validation, managed runs, and backtests."""
 
 from __future__ import annotations
 
@@ -86,6 +86,22 @@ def build_parser() -> argparse.ArgumentParser:
         help="evaluate one completed-candle snapshot without Core delivery",
     )
     evaluate.add_argument("--runtime-config", required=True, type=Path)
+    backtest = commands.add_parser(
+        "backtest",
+        help="run the official StrategyPlugin historical backtest and publish artifacts",
+    )
+    backtest.add_argument(
+        "--config",
+        required=True,
+        type=Path,
+        help="strict versioned backtest YAML config",
+    )
+    backtest.add_argument(
+        "--artifact-dir",
+        required=True,
+        type=Path,
+        help="new directory to publish; existing paths are never overwritten",
+    )
     run = commands.add_parser(
         "run",
         help="run one managed strategy process; defaults come from strict config",
@@ -177,6 +193,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _inspect_runtime_config(args)
     if args.command == "evaluate":
         return _evaluate_runtime(args)
+    if args.command == "backtest":
+        return _backtest(args)
     if args.command == "run":
         return _run_runtime(args)
     if args.command == "activate-and-run":
@@ -287,6 +305,26 @@ def _inspect_runtime_config(args: argparse.Namespace) -> int:
 
 def _evaluate_runtime(args: argparse.Namespace) -> int:
     return evaluate_runtime(args.runtime_config)
+
+
+def _backtest(args: argparse.Namespace) -> int:
+    from backtest.command import OfficialBacktestError, run_official_backtest
+
+    try:
+        bundle = run_official_backtest(
+            config_path=args.config,
+            artifact_directory=args.artifact_dir,
+        )
+    except OfficialBacktestError as exc:
+        print(f"INVALID backtest {exc.code}", file=sys.stderr)
+        print(exc.message, file=sys.stderr)
+        return 2
+
+    print(bundle.run_status)
+    print(f"artifactDirectory: {bundle.directory}")
+    print(f"inputDigest: {bundle.input_digest}")
+    print(f"resultDigest: {bundle.result_digest}")
+    return 3 if bundle.run_status == "HALTED_CONTRACT_VIOLATION" else 0
 
 
 def _run_runtime(args: argparse.Namespace) -> int:

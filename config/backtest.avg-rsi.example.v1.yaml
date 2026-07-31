@@ -1,0 +1,50 @@
+# PTP-05 contract example. This is an executable reproducibility example,
+# not evidence that the numeric assumptions are suitable for live trading.
+schema_version: 1
+artifact_schema_version: 1
+market: KRW-BTC
+timeframe: days
+candle_window: 62
+
+data:
+  format: UPBIT_KST_OPEN_CSV_V1
+  path: ../data/KRW-BTC_days.csv
+  revision: sha256:cd671d7c5133ad17d3b585eef841fdd096cb6f29926b1d48ed69795780d178b2
+  gap_policy: REJECT_GAPS_V1
+
+strategy:
+  strategy_id: avg_rsi
+  strategy_version: 1.0.0
+  config_path: ../strategy_plugins/avg_rsi/config.yaml
+  config_revision: sha256:7c3a703535d1e256d174117227b0b75fe5f395f4bd64ce0a2d45abc146df5cf9
+  initial_state:
+    schema_version: 1
+    values: {}
+
+accounting:
+  initial_cash_krw: "1000000"
+  buy_order_notional_krw: "5500"
+  min_order_notional_krw: "5500"
+  bid_fee_rate: "0.0005"
+  ask_fee_rate: "0.0005"
+  fee_rate_source: EXPLICIT_CONFIG
+  volume_quantum: "0.00000001"
+  sizing_policy: FIXED_QUOTE_NOTIONAL
+
+execution_model:
+  slippage_bps: "0"
+  slippage_policy: DIRECTIONAL_BPS_BUY_PLUS_SELL_MINUS_V1
+  fill_policy: NEXT_COMPLETED_CANDLE_OPEN_WITH_DIRECTIONAL_SLIPPAGE_FULL_V1
+  unclosed_position_policy: MARK_TO_MARKET_NO_FORCED_CLOSE_V1
+
+performance_model:
+  runner_model_version: plugin-performance-v1
+  accounting_contract_version: paper-trading-accounting-v1
+  metric_formula_version: paper-trading-performance-v1
+  total_return_equity_basis: FINAL_LIQUIDATION_EQUITY_V1
+  gross_mark_policy: COMPLETED_CANDLE_CLOSE_V1
+  liquidation_mark_policy: ESTIMATED_SELL_FILL_NET_ASK_FEE_V1
+  mdd_equity_basis: LIQUIDATION_EQUITY_V1
+  exposure_policy_version: COMPLETED_CANDLE_CLOSE_OPEN_RATIO_V1
+  trade_pnl_policy_version: NET_SELL_PROCEEDS_MINUS_FEE_INCLUSIVE_ACQUISITION_COST_V1
+  benchmark_policy_version: FIXED_QUOTE_NOTIONAL_FIRST_PERFORMANCE_CANDLE_OPEN_BUY_AND_HOLD_V1

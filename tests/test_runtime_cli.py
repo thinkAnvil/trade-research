@@ -29,6 +29,7 @@ class RuntimeCliTest(unittest.TestCase):
             "validate",
             "inspect-runtime-config",
             "evaluate",
+            "backtest",
             "run",
             "activate-and-run",
         ):
